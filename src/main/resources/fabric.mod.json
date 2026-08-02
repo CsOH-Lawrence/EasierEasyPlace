@@ -1,0 +1,29 @@
+{
+  "schemaVersion": 1,
+  "id": "easiereasyplace",
+  "version": "${version}",
+  "name": "更轻松的轻松放置",
+  "description": "Litematica 的轻松挖掘、排流体与客户端交互距离增强。",
+  "authors": ["CsOH.SES"],
+  "contact": {
+    "sources": "https://github.com/CsOH-Lawrence/EasierEasyPlace"
+  },
+  "license": "MIT",
+  "environment": "client",
+  "entrypoints": {
+    "client": [
+      "ses.csoh.easiereasyplace.EasierEasyPlaceClient"
+    ]
+  },
+  "mixins": [
+    "easiereasyplace.mixins.json"
+  ],
+  "depends": {
+    "fabricloader": ">=0.19.0",
+    "fabric-api": "*",
+    "minecraft": "~26.1",
+    "java": ">=25",
+    "litematica": ">=0.27.1",
+    "malilib": ">=0.28.2"
+  }
+}
