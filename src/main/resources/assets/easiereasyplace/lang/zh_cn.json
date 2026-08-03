@@ -36,6 +36,8 @@
   "easiereasyplace.config.generic.comment.rotatePlacementToMatchSchematic": "放置带 facing 属性的方块前，向服务器临时同步正确朝向而不改变本地视角。",
   "easiereasyplace.config.generic.name.useLitematicaPlacementProtocol": "使用 Litematica 精准放置协议",
   "easiereasyplace.config.generic.comment.useLitematicaPlacementProtocol": "复用 Litematica 已配置的 Carpet/V3 精准放置协议，以提高半砖、楼梯及朝向方块的匹配率。",
+  "easiereasyplace.config.generic.name.easyPlacementStatePatch": "轻松放置状态补丁",
+  "easiereasyplace.config.generic.comment.easyPlacementStatePatch": "为楼梯选择正确的上/下半点击位置，并按投影支撑面放置附着方块。铁轨会要求 Litematica 的 V3 精准协议，以确保不被原版自动错误连接；协议不可用时会跳过铁轨。",
   "easiereasyplace.config.generic.name.restoreSelectedSlot": "完成后恢复快捷栏槽位",
   "easiereasyplace.config.generic.comment.restoreSelectedSlot": "自动换工具完成后，恢复开始挖掘前选中的快捷栏槽位。",
   "easiereasyplace.config.generic.name.requireAttackHeld": "松开左键时停止挖掘",

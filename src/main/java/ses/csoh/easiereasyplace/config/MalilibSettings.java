@@ -49,6 +49,8 @@ public final class MalilibSettings {
             .apply("easiereasyplace.config.generic");
     public static final ConfigBoolean USE_LITEMATICA_PLACEMENT_PROTOCOL = new ConfigBoolean("useLitematicaPlacementProtocol", true)
             .apply("easiereasyplace.config.generic");
+    public static final ConfigBoolean EASY_PLACEMENT_STATE_PATCH = new ConfigBoolean("easyPlacementStatePatch", true)
+            .apply("easiereasyplace.config.generic");
     public static final ConfigBoolean RESTORE_SELECTED_SLOT = new ConfigBoolean("restoreSelectedSlot", true)
             .apply("easiereasyplace.config.generic");
     public static final ConfigBoolean REQUIRE_ATTACK_HELD = new ConfigBoolean("requireAttackHeld", true)
@@ -87,6 +89,7 @@ public final class MalilibSettings {
             AUTO_SELECT_PLACEMENT_BLOCK,
             ROTATE_PLACEMENT_TO_MATCH_SCHEMATIC,
             USE_LITEMATICA_PLACEMENT_PROTOCOL,
+            EASY_PLACEMENT_STATE_PATCH,
             RESTORE_SELECTED_SLOT,
             REQUIRE_ATTACK_HELD,
             SKIP_BLOCK_ENTITIES,
@@ -192,6 +195,7 @@ public final class MalilibSettings {
         AUTO_SELECT_PLACEMENT_BLOCK.setBooleanValue(config.autoSelectPlacementBlock);
         ROTATE_PLACEMENT_TO_MATCH_SCHEMATIC.setBooleanValue(config.rotatePlacementToMatchSchematic);
         USE_LITEMATICA_PLACEMENT_PROTOCOL.setBooleanValue(config.useLitematicaPlacementProtocol);
+        EASY_PLACEMENT_STATE_PATCH.setBooleanValue(config.easyPlacementStatePatch);
         RESTORE_SELECTED_SLOT.setBooleanValue(config.restoreSelectedSlot);
         REQUIRE_ATTACK_HELD.setBooleanValue(config.requireAttackHeld);
         SKIP_BLOCK_ENTITIES.setBooleanValue(config.skipBlockEntities);
@@ -222,6 +226,7 @@ public final class MalilibSettings {
         config.autoSelectPlacementBlock = AUTO_SELECT_PLACEMENT_BLOCK.getBooleanValue();
         config.rotatePlacementToMatchSchematic = ROTATE_PLACEMENT_TO_MATCH_SCHEMATIC.getBooleanValue();
         config.useLitematicaPlacementProtocol = USE_LITEMATICA_PLACEMENT_PROTOCOL.getBooleanValue();
+        config.easyPlacementStatePatch = EASY_PLACEMENT_STATE_PATCH.getBooleanValue();
         config.restoreSelectedSlot = RESTORE_SELECTED_SLOT.getBooleanValue();
         config.requireAttackHeld = REQUIRE_ATTACK_HELD.getBooleanValue();
         config.skipBlockEntities = SKIP_BLOCK_ENTITIES.getBooleanValue();

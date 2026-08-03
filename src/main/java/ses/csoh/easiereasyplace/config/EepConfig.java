@@ -19,7 +19,7 @@ public final class EepConfig {
             .resolve(EasierEasyPlaceClient.MOD_ID + ".json");
 
     /** Incremented only for user-facing configuration migrations. */
-    public int configVersion = 8;
+    public int configVersion = 9;
     public boolean easyMiningEnabled = false;
     public boolean easyPlacementEnabled = false;
     public int miningCooldownTicks = 2;
@@ -29,6 +29,8 @@ public final class EepConfig {
     public boolean autoSelectPlacementBlock = true;
     public boolean rotatePlacementToMatchSchematic = true;
     public boolean useLitematicaPlacementProtocol = true;
+    /** Use state-aware hit positions and V3 protocol data for rails, stairs and attached blocks. */
+    public boolean easyPlacementStatePatch = true;
     public boolean restoreSelectedSlot = true;
     public boolean requireAttackHeld = true;
     public boolean skipBlockEntities = true;
@@ -93,7 +95,7 @@ public final class EepConfig {
             // JourneyMap commonly reserves B; G+C was chosen by the user for the next default.
             openConfigHotkey = "G,C";
         }
-        configVersion = 8;
+        configVersion = 9;
         interactionRange = Math.clamp(interactionRange, 1.0D, 256.0D);
         miningCooldownTicks = Math.clamp(miningCooldownTicks, 0, 40);
         placementCooldownTicks = Math.clamp(placementCooldownTicks, 0, 40);
