@@ -1,0 +1,7 @@
+.gradle/
+build/
+run/
+*.class
+libs/
+.gradle-*.out
+.gradle-*.err
