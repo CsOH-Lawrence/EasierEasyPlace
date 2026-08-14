@@ -19,7 +19,10 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.state.properties.AttachFace;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
+import net.minecraft.world.level.block.state.properties.Half;
+import net.minecraft.world.level.block.state.properties.RailShape;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.Vec3;
 
@@ -33,7 +36,6 @@ import java.util.Optional;
  * The server remains the source of truth for range, permissions, item consumption and block state.
  */
 public final class EasyPlacementController {
-    private static final double INTERACTION_RANGE_TOLERANCE = 1.0D;
 
     private final EepConfig config;
     private int cooldown;
@@ -98,6 +100,11 @@ public final class EasyPlacementController {
                             || (!actual.isAir() && actual.getFluidState().isEmpty())) {
                         continue;
                     }
+                    // Vanilla recalculates rail connections from neighbouring rails.  Only the V3 protocol
+                    // can encode an exact rail shape, so refusing the target is safer than placing a wrong rail.
+                    if (shouldUseStatePatch(planned) && isRailState(planned) && !hasV3PlacementProtocol()) {
+                        continue;
+                    }
 
                     Optional<PlaceMaterial> material = materials.computeIfAbsent(planned.getBlock(),
                             block -> findMaterial(player, block));
@@ -154,10 +161,14 @@ public final class EasyPlacementController {
 
     private Optional<BlockHitResult> findPlacementHit(Level realWorld, Level schematicWorld, BlockPos target,
                                                         BlockState planned, LocalPlayer player) {
+        if (shouldUseStatePatch(planned)) {
+            return findStatePatchedHit(realWorld, schematicWorld, target, planned, player);
+        }
+
         Direction facing = getPlannedFacing(planned);
         if (facing != null) {
             Optional<BlockHitResult> preferred = trySupport(realWorld, schematicWorld, target, planned, player,
-                    facing.getOpposite());
+                    facing.getOpposite(), false);
             if (preferred.isPresent()) {
                 return preferred;
             }
@@ -166,7 +177,7 @@ public final class EasyPlacementController {
             if (direction == (facing == null ? null : facing.getOpposite())) {
                 continue;
             }
-            Optional<BlockHitResult> hit = trySupport(realWorld, schematicWorld, target, planned, player, direction);
+            Optional<BlockHitResult> hit = trySupport(realWorld, schematicWorld, target, planned, player, direction, false);
             if (hit.isPresent()) {
                 return hit;
             }
@@ -174,8 +185,56 @@ public final class EasyPlacementController {
         return Optional.empty();
     }
 
+    private Optional<BlockHitResult> findStatePatchedHit(Level realWorld, Level schematicWorld, BlockPos target,
+                                                           BlockState planned, LocalPlayer player) {
+        if (isRailState(planned)) {
+            // Rails require a block below them. Clicking any horizontal rail neighbour can make vanilla join tracks.
+            return trySupport(realWorld, schematicWorld, target, planned, player, Direction.DOWN, true);
+        }
+
+        if (planned.hasProperty(BlockStateProperties.ATTACH_FACE)) {
+            Direction supportDirection = getAttachmentSupportDirection(planned);
+            return supportDirection == null
+                    ? Optional.empty()
+                    : trySupport(realWorld, schematicWorld, target, planned, player, supportDirection, true);
+        }
+
+        if (isStairState(planned)) {
+            Direction facing = getPlannedFacing(planned);
+            Direction preferredDirection = facing != null && facing.getAxis().isHorizontal()
+                    ? facing.getOpposite()
+                    : null;
+            if (preferredDirection != null) {
+                Optional<BlockHitResult> preferred = trySupport(realWorld, schematicWorld, target, planned, player,
+                        preferredDirection, true);
+                if (preferred.isPresent()) {
+                    return preferred;
+                }
+            }
+
+            // A top stair needs a side hit above the halfway line.  Placing it on a floor block would always
+            // create the bottom half, so wait until an appropriate projected side support exists.
+            for (Direction direction : Direction.values()) {
+                if (!direction.getAxis().isHorizontal() || direction == preferredDirection) {
+                    continue;
+                }
+                Optional<BlockHitResult> sideHit = trySupport(realWorld, schematicWorld, target, planned, player,
+                        direction, true);
+                if (sideHit.isPresent()) {
+                    return sideHit;
+                }
+            }
+            if (planned.getValue(BlockStateProperties.HALF) == Half.BOTTOM) {
+                return trySupport(realWorld, schematicWorld, target, planned, player, Direction.DOWN, true);
+            }
+        }
+
+        return Optional.empty();
+    }
+
     private Optional<BlockHitResult> trySupport(Level realWorld, Level schematicWorld, BlockPos target,
-                                                 BlockState planned, LocalPlayer player, Direction offsetFromTarget) {
+                                                 BlockState planned, LocalPlayer player, Direction offsetFromTarget,
+                                                 boolean statePatch) {
         BlockPos support = target.relative(offsetFromTarget);
         BlockState plannedSupport = schematicWorld.getBlockState(support);
         BlockState actualSupport = realWorld.getBlockState(support);
@@ -186,13 +245,31 @@ public final class EasyPlacementController {
             return Optional.empty();
         }
 
-        Vec3 hitPosition = Vec3.atCenterOf(support).add(
-                face.getStepX() * 0.5D, face.getStepY() * 0.5D, face.getStepZ() * 0.5D);
-        return Optional.of(new BlockHitResult(applyPlacementProtocol(target, planned, hitPosition), face, support, false));
+        Vec3 hitPosition = getHitPosition(support, face, planned, statePatch);
+        return Optional.of(new BlockHitResult(applyPlacementProtocol(target, planned, hitPosition, statePatch),
+                face, support, false));
     }
 
-    private Vec3 applyPlacementProtocol(BlockPos target, BlockState planned, Vec3 hitPosition) {
-        if (!config.useLitematicaPlacementProtocol) {
+    private static Vec3 getHitPosition(BlockPos support, Direction face, BlockState planned, boolean statePatch) {
+        double x = support.getX() + 0.5D;
+        double y = support.getY() + 0.5D;
+        double z = support.getZ() + 0.5D;
+        switch (face) {
+            case DOWN -> y = support.getY();
+            case UP -> y = support.getY() + 1.0D;
+            case NORTH -> z = support.getZ();
+            case SOUTH -> z = support.getZ() + 1.0D;
+            case WEST -> x = support.getX();
+            case EAST -> x = support.getX() + 1.0D;
+        }
+        if (statePatch && planned.hasProperty(BlockStateProperties.HALF) && face.getAxis().isHorizontal()) {
+            y = support.getY() + (planned.getValue(BlockStateProperties.HALF) == Half.TOP ? 0.75D : 0.25D);
+        }
+        return new Vec3(x, y, z);
+    }
+
+    private Vec3 applyPlacementProtocol(BlockPos target, BlockState planned, Vec3 hitPosition, boolean statePatch) {
+        if (!config.useLitematicaPlacementProtocol && !statePatch) {
             return hitPosition;
         }
         EasyPlaceProtocol protocol = PlacementHandler.getEffectiveProtocolVersion();
@@ -208,8 +285,9 @@ public final class EasyPlacementController {
         int originalSlot = player.getInventory().getSelectedSlot();
         selectHotbarSlot(minecraft, candidate.material().slot());
 
-        PlacementLook placementLook = config.rotatePlacementToMatchSchematic
-                ? getPlacementLook(player, candidate.planned())
+        boolean statePatch = shouldUseStatePatch(candidate.planned());
+        PlacementLook placementLook = config.rotatePlacementToMatchSchematic || statePatch
+                ? getPlacementLook(player, candidate.planned(), statePatch)
                 : null;
         if (placementLook != null) {
             sendLook(player, placementLook.yaw(), placementLook.pitch());
@@ -241,9 +319,12 @@ public final class EasyPlacementController {
         return null;
     }
 
-    /** For common facing blocks, apply the server rotation without moving or rotating the local camera. */
-    private static PlacementLook getPlacementLook(LocalPlayer player, BlockState state) {
+    /** For placement-sensitive blocks, apply the server rotation without moving or rotating the local camera. */
+    private static PlacementLook getPlacementLook(LocalPlayer player, BlockState state, boolean statePatch) {
         Direction desiredFacing = getPlannedFacing(state);
+        if (desiredFacing == null && statePatch && isRailState(state)) {
+            desiredFacing = getRailPlacementFacing(state.getValue(BlockStateProperties.RAIL_SHAPE));
+        }
         if (desiredFacing == null) {
             return null;
         }
@@ -251,6 +332,42 @@ public final class EasyPlacementController {
             case UP -> new PlacementLook(player.getYRot(), -90.0F);
             case DOWN -> new PlacementLook(player.getYRot(), 90.0F);
             default -> new PlacementLook(desiredFacing.getOpposite().toYRot(), player.getXRot());
+        };
+    }
+
+    private boolean shouldUseStatePatch(BlockState state) {
+        return config.easyPlacementStatePatch && (isRailState(state) || isStairState(state)
+                || state.hasProperty(BlockStateProperties.ATTACH_FACE));
+    }
+
+    private static boolean isRailState(BlockState state) {
+        return state.hasProperty(BlockStateProperties.RAIL_SHAPE);
+    }
+
+    private static boolean isStairState(BlockState state) {
+        return state.hasProperty(BlockStateProperties.STAIRS_SHAPE);
+    }
+
+    private static boolean hasV3PlacementProtocol() {
+        return PlacementHandler.getEffectiveProtocolVersion() == EasyPlaceProtocol.V3;
+    }
+
+    private static Direction getAttachmentSupportDirection(BlockState state) {
+        return switch (state.getValue(BlockStateProperties.ATTACH_FACE)) {
+            case FLOOR -> Direction.DOWN;
+            case CEILING -> Direction.UP;
+            case WALL -> {
+                Direction facing = getPlannedFacing(state);
+                yield facing == null ? null : facing.getOpposite();
+            }
+        };
+    }
+
+    private static Direction getRailPlacementFacing(RailShape shape) {
+        return switch (shape) {
+            case EAST_WEST, ASCENDING_EAST, ASCENDING_WEST -> Direction.EAST;
+            case NORTH_SOUTH, ASCENDING_NORTH, ASCENDING_SOUTH,
+                    NORTH_EAST, NORTH_WEST, SOUTH_EAST, SOUTH_WEST -> Direction.NORTH;
         };
     }
 
@@ -276,7 +393,7 @@ public final class EasyPlacementController {
         if (!config.respectServerInteractionRange) {
             return config.interactionRange;
         }
-        return Math.min(config.interactionRange, player.blockInteractionRange() + INTERACTION_RANGE_TOLERANCE);
+        return Math.min(config.interactionRange, player.blockInteractionRange());
     }
 
     private boolean isWithinActionRange(Player player, BlockPos pos) {
@@ -286,12 +403,7 @@ public final class EasyPlacementController {
         if (!config.respectServerInteractionRange) {
             return true;
         }
-        Vec3 eye = player.getEyePosition();
-        double dx = Math.max(Math.max(pos.getX() - eye.x, eye.x - (pos.getX() + 1)), 0.0D);
-        double dy = Math.max(Math.max(pos.getY() - eye.y, eye.y - (pos.getY() + 1)), 0.0D);
-        double dz = Math.max(Math.max(pos.getZ() - eye.z, eye.z - (pos.getZ() + 1)), 0.0D);
-        double range = player.blockInteractionRange() + INTERACTION_RANGE_TOLERANCE;
-        return dx * dx + dy * dy + dz * dz < range * range;
+        return player.isWithinBlockInteractionRange(pos, 0.0D);
     }
 
     private record PlaceMaterial(int slot) {

@@ -1,0 +1,265 @@
+package ses.csoh.easiereasyplace.config;
+
+import ses.csoh.easiereasyplace.EasierEasyPlaceClient;
+import ses.csoh.easiereasyplace.gui.BlockPickerScreen;
+import ses.csoh.easiereasyplace.gui.EepMalilibConfigScreen;
+import fi.dy.masa.malilib.config.IConfigBase;
+import fi.dy.masa.malilib.config.options.ConfigBoolean;
+import fi.dy.masa.malilib.config.options.ConfigBooleanHotkeyed;
+import fi.dy.masa.malilib.config.options.ConfigHotkey;
+import fi.dy.masa.malilib.config.options.ConfigInteger;
+import fi.dy.masa.malilib.gui.GuiBase;
+import fi.dy.masa.malilib.hotkeys.IHotkey;
+import fi.dy.masa.malilib.hotkeys.IKeybindManager;
+import fi.dy.masa.malilib.hotkeys.IKeybindProvider;
+import fi.dy.masa.malilib.hotkeys.KeyAction;
+import net.minecraft.client.Minecraft;
+import net.minecraft.network.chat.Component;
+
+import java.util.List;
+
+/** MaLiLib options and hotkeys, deliberately following the configuration style used by masa mods. */
+public final class MalilibSettings {
+    public static final ConfigHotkey OPEN_CONFIG_GUI = new ConfigHotkey("openConfigGui", "G,C")
+            .apply("easiereasyplace.config.hotkeys");
+    public static final ConfigHotkey OPEN_CONFIG_F6 = new ConfigHotkey("openConfigF6", "F6")
+            .apply("easiereasyplace.config.hotkeys");
+    public static final ConfigHotkey OPEN_BLOCK_WHITELIST = new ConfigHotkey("openBlockWhitelist", "")
+            .apply("easiereasyplace.config.hotkeys");
+    public static final ConfigHotkey OPEN_FLUID_MATERIALS = new ConfigHotkey("openFluidMaterials", "")
+            .apply("easiereasyplace.config.hotkeys");
+
+    public static final ConfigBooleanHotkeyed EASY_MINING_ENABLED = new ConfigBooleanHotkeyed("easyMiningEnabled", false, "")
+            .apply("easiereasyplace.config.generic");
+    public static final ConfigBooleanHotkeyed EASY_PLACEMENT_ENABLED = new ConfigBooleanHotkeyed("easyPlacementEnabled", false, "")
+            .apply("easiereasyplace.config.generic");
+    public static final ConfigBooleanHotkeyed FLUID_FILL_ENABLED = new ConfigBooleanHotkeyed("fluidFillEnabled", false, "")
+            .apply("easiereasyplace.config.generic");
+    public static final ConfigInteger MINING_COOLDOWN = new ConfigInteger("easyMiningCooldown", 2, 0, 40, true)
+            .apply("easiereasyplace.config.generic");
+    public static final ConfigInteger PLACEMENT_COOLDOWN = new ConfigInteger("easyPlacementCooldown", 2, 0, 40, true)
+            .apply("easiereasyplace.config.generic");
+    public static final ConfigBoolean REMOVE_MISMATCHED = new ConfigBoolean("removeMismatchedBlocks", true)
+            .apply("easiereasyplace.config.generic");
+    public static final ConfigBoolean AUTO_SELECT_TOOL = new ConfigBoolean("autoSelectTool", true)
+            .apply("easiereasyplace.config.generic");
+    public static final ConfigBoolean AUTO_SELECT_PLACEMENT_BLOCK = new ConfigBoolean("autoSelectPlacementBlock", true)
+            .apply("easiereasyplace.config.generic");
+    public static final ConfigBoolean ROTATE_PLACEMENT_TO_MATCH_SCHEMATIC = new ConfigBoolean("rotatePlacementToMatchSchematic", true)
+            .apply("easiereasyplace.config.generic");
+    public static final ConfigBoolean USE_LITEMATICA_PLACEMENT_PROTOCOL = new ConfigBoolean("useLitematicaPlacementProtocol", true)
+            .apply("easiereasyplace.config.generic");
+    public static final ConfigBoolean EASY_PLACEMENT_STATE_PATCH = new ConfigBoolean("easyPlacementStatePatch", true)
+            .apply("easiereasyplace.config.generic");
+    public static final ConfigBoolean RESTORE_SELECTED_SLOT = new ConfigBoolean("restoreSelectedSlot", true)
+            .apply("easiereasyplace.config.generic");
+    public static final ConfigBoolean REQUIRE_ATTACK_HELD = new ConfigBoolean("requireAttackHeld", false)
+            .apply("easiereasyplace.config.generic");
+    public static final ConfigBoolean SKIP_BLOCK_ENTITIES = new ConfigBoolean("skipBlockEntities", true)
+            .apply("easiereasyplace.config.generic");
+    public static final ConfigBoolean DRAIN_WATER = new ConfigBoolean("drainWater", true)
+            .apply("easiereasyplace.config.generic");
+    public static final ConfigBoolean DRAIN_LAVA = new ConfigBoolean("drainLava", true)
+            .apply("easiereasyplace.config.generic");
+    public static final ConfigBoolean LAVA_SAFETY_ENABLED = new ConfigBoolean("lavaSafetyEnabled", true)
+            .apply("easiereasyplace.config.generic");
+    public static final ConfigInteger LAVA_SAFETY_RADIUS = new ConfigInteger("lavaSafetyRadius", 2, 0, 6, true)
+            .apply("easiereasyplace.config.generic");
+    public static final ConfigInteger INTERACTION_RANGE_BLOCKS = new ConfigInteger("interactionRangeBlocks", 16, 1, 256, true)
+            .apply("easiereasyplace.config.generic");
+    public static final ConfigBoolean RESPECT_SERVER_INTERACTION_RANGE = new ConfigBoolean("respectServerInteractionRange", true)
+            .apply("easiereasyplace.config.generic");
+    public static final ConfigBoolean SHOW_STATUS_MESSAGES = new ConfigBoolean("showStatusMessages", true)
+            .apply("easiereasyplace.config.generic");
+    public static final ConfigBoolean MINING_USE_VIEW_TARGET = new ConfigBoolean("miningUseViewTarget", false)
+            .apply("easiereasyplace.config.generic");
+    public static final ConfigBoolean LOOK_DIRECTION_PRIORITY = new ConfigBoolean("lookDirectionPriority", false)
+            .apply("easiereasyplace.config.generic");
+
+    public static final List<IConfigBase> OPTIONS = List.of(
+            OPEN_CONFIG_GUI,
+            OPEN_CONFIG_F6,
+            OPEN_BLOCK_WHITELIST,
+            OPEN_FLUID_MATERIALS,
+            EASY_MINING_ENABLED,
+            EASY_PLACEMENT_ENABLED,
+            FLUID_FILL_ENABLED,
+            DRAIN_WATER,
+            DRAIN_LAVA,
+            LAVA_SAFETY_ENABLED,
+            LAVA_SAFETY_RADIUS,
+            INTERACTION_RANGE_BLOCKS,
+            RESPECT_SERVER_INTERACTION_RANGE,
+            MINING_COOLDOWN,
+            PLACEMENT_COOLDOWN,
+            REMOVE_MISMATCHED,
+            AUTO_SELECT_TOOL,
+            AUTO_SELECT_PLACEMENT_BLOCK,
+            ROTATE_PLACEMENT_TO_MATCH_SCHEMATIC,
+            USE_LITEMATICA_PLACEMENT_PROTOCOL,
+            EASY_PLACEMENT_STATE_PATCH,
+            RESTORE_SELECTED_SLOT,
+            REQUIRE_ATTACK_HELD,
+            SKIP_BLOCK_ENTITIES,
+            MINING_USE_VIEW_TARGET,
+            SHOW_STATUS_MESSAGES,
+            LOOK_DIRECTION_PRIORITY);
+
+    private static final List<IHotkey> HOTKEYS = List.of(
+            OPEN_CONFIG_GUI, OPEN_CONFIG_F6, OPEN_BLOCK_WHITELIST, OPEN_FLUID_MATERIALS,
+            EASY_MINING_ENABLED, EASY_PLACEMENT_ENABLED, FLUID_FILL_ENABLED);
+
+    /** Registers configurable hotkeys in MaLiLib's shared hotkey manager. */
+    public static final IKeybindProvider KEYBIND_PROVIDER = new IKeybindProvider() {
+        @Override
+        public void addKeysToMap(IKeybindManager manager) {
+            for (IHotkey hotkey : HOTKEYS) {
+                manager.addKeybindToMap(hotkey.getKeybind());
+            }
+        }
+
+        @Override
+        public void addHotkeys(IKeybindManager manager) {
+            manager.addHotkeysForCategory("更轻松的轻松放置", "easiereasyplace.hotkeys.category", HOTKEYS);
+        }
+    };
+
+    private MalilibSettings() {
+    }
+
+    public static void initialize() {
+        loadFromPersistentConfig();
+        OPEN_CONFIG_GUI.getKeybind().setCallback((action, keybind) -> openConfig(action));
+        OPEN_CONFIG_F6.getKeybind().setCallback((action, keybind) -> openConfig(action));
+        OPEN_BLOCK_WHITELIST.getKeybind().setCallback((action, keybind) -> openPicker(action, BlockPickerScreen.PickerMode.WHITELIST));
+        OPEN_FLUID_MATERIALS.getKeybind().setCallback((action, keybind) -> openPicker(action, BlockPickerScreen.PickerMode.FLUID_MATERIALS));
+        EASY_MINING_ENABLED.getKeybind().setCallback((action, keybind) -> toggleEasyMining(action));
+        EASY_PLACEMENT_ENABLED.getKeybind().setCallback((action, keybind) -> toggleEasyPlacement(action));
+        FLUID_FILL_ENABLED.getKeybind().setCallback((action, keybind) -> toggleFluidFill(action));
+    }
+
+    private static boolean openConfig(KeyAction action) {
+        if (action != KeyAction.PRESS) {
+            return false;
+        }
+        GuiBase.openGui(new EepMalilibConfigScreen());
+        return true;
+    }
+
+    private static boolean openPicker(KeyAction action, BlockPickerScreen.PickerMode mode) {
+        if (action != KeyAction.PRESS) {
+            return false;
+        }
+        Minecraft minecraft = Minecraft.getInstance();
+        minecraft.setScreenAndShow(new BlockPickerScreen(minecraft.gui.screen(), mode));
+        return true;
+    }
+
+    private static boolean toggleEasyMining(KeyAction action) {
+        if (action != KeyAction.PRESS) {
+            return false;
+        }
+        EASY_MINING_ENABLED.toggleBooleanValue();
+        saveToPersistentConfig();
+        showToggleMessage("轻松挖掘", EASY_MINING_ENABLED.getBooleanValue());
+        return true;
+    }
+
+    private static boolean toggleFluidFill(KeyAction action) {
+        if (action != KeyAction.PRESS) {
+            return false;
+        }
+        FLUID_FILL_ENABLED.toggleBooleanValue();
+        saveToPersistentConfig();
+        showToggleMessage("排流体模式", FLUID_FILL_ENABLED.getBooleanValue());
+        return true;
+    }
+
+    private static boolean toggleEasyPlacement(KeyAction action) {
+        if (action != KeyAction.PRESS) {
+            return false;
+        }
+        EASY_PLACEMENT_ENABLED.toggleBooleanValue();
+        saveToPersistentConfig();
+        showToggleMessage("远距轻松放置", EASY_PLACEMENT_ENABLED.getBooleanValue());
+        return true;
+    }
+
+    private static void showToggleMessage(String name, boolean enabled) {
+        Minecraft minecraft = Minecraft.getInstance();
+        if (SHOW_STATUS_MESSAGES.getBooleanValue() && minecraft.player != null) {
+            minecraft.player.sendOverlayMessage(Component.literal(name + "：" + (enabled ? "开启" : "关闭")));
+        }
+    }
+
+    public static void loadFromPersistentConfig() {
+        EepConfig config = EasierEasyPlaceClient.CONFIG;
+        EASY_MINING_ENABLED.setBooleanValue(config.easyMiningEnabled);
+        EASY_PLACEMENT_ENABLED.setBooleanValue(config.easyPlacementEnabled);
+        FLUID_FILL_ENABLED.setBooleanValue(config.fluidFillEnabled);
+        MINING_COOLDOWN.setIntegerValue(config.miningCooldownTicks);
+        PLACEMENT_COOLDOWN.setIntegerValue(config.placementCooldownTicks);
+        REMOVE_MISMATCHED.setBooleanValue(config.removeMismatchedBlocks);
+        AUTO_SELECT_TOOL.setBooleanValue(config.autoSelectTool);
+        AUTO_SELECT_PLACEMENT_BLOCK.setBooleanValue(config.autoSelectPlacementBlock);
+        ROTATE_PLACEMENT_TO_MATCH_SCHEMATIC.setBooleanValue(config.rotatePlacementToMatchSchematic);
+        USE_LITEMATICA_PLACEMENT_PROTOCOL.setBooleanValue(config.useLitematicaPlacementProtocol);
+        EASY_PLACEMENT_STATE_PATCH.setBooleanValue(config.easyPlacementStatePatch);
+        RESTORE_SELECTED_SLOT.setBooleanValue(config.restoreSelectedSlot);
+        REQUIRE_ATTACK_HELD.setBooleanValue(config.requireAttackHeld);
+        SKIP_BLOCK_ENTITIES.setBooleanValue(config.skipBlockEntities);
+        DRAIN_WATER.setBooleanValue(config.drainWater);
+        DRAIN_LAVA.setBooleanValue(config.drainLava);
+        LAVA_SAFETY_ENABLED.setBooleanValue(config.lavaSafetyEnabled);
+        LAVA_SAFETY_RADIUS.setIntegerValue(config.lavaSafetyRadius);
+        INTERACTION_RANGE_BLOCKS.setIntegerValue((int) Math.round(config.interactionRange));
+        RESPECT_SERVER_INTERACTION_RANGE.setBooleanValue(config.respectServerInteractionRange);
+        MINING_USE_VIEW_TARGET.setBooleanValue(config.miningUseViewTarget);
+        SHOW_STATUS_MESSAGES.setBooleanValue(config.showStatusMessages);
+        LOOK_DIRECTION_PRIORITY.setBooleanValue(config.targetPriority == EepConfig.TargetPriority.LOOK_DIRECTION);
+        OPEN_CONFIG_GUI.setHotkeyStringValue(config.openConfigHotkey);
+        OPEN_CONFIG_F6.setHotkeyStringValue(config.openConfigF6Hotkey);
+        OPEN_BLOCK_WHITELIST.setHotkeyStringValue(config.openBlockWhitelistHotkey);
+        OPEN_FLUID_MATERIALS.setHotkeyStringValue(config.openFluidMaterialsHotkey);
+        EASY_MINING_ENABLED.getKeybind().setValueFromString(config.easyMiningHotkey);
+        EASY_PLACEMENT_ENABLED.getKeybind().setValueFromString(config.easyPlacementHotkey);
+        FLUID_FILL_ENABLED.getKeybind().setValueFromString(config.fluidFillHotkey);
+    }
+
+    public static void saveToPersistentConfig() {
+        EepConfig config = EasierEasyPlaceClient.CONFIG;
+        config.easyMiningEnabled = EASY_MINING_ENABLED.getBooleanValue();
+        config.easyPlacementEnabled = EASY_PLACEMENT_ENABLED.getBooleanValue();
+        config.fluidFillEnabled = FLUID_FILL_ENABLED.getBooleanValue();
+        config.miningCooldownTicks = MINING_COOLDOWN.getIntegerValue();
+        config.placementCooldownTicks = PLACEMENT_COOLDOWN.getIntegerValue();
+        config.removeMismatchedBlocks = REMOVE_MISMATCHED.getBooleanValue();
+        config.autoSelectTool = AUTO_SELECT_TOOL.getBooleanValue();
+        config.autoSelectPlacementBlock = AUTO_SELECT_PLACEMENT_BLOCK.getBooleanValue();
+        config.rotatePlacementToMatchSchematic = ROTATE_PLACEMENT_TO_MATCH_SCHEMATIC.getBooleanValue();
+        config.useLitematicaPlacementProtocol = USE_LITEMATICA_PLACEMENT_PROTOCOL.getBooleanValue();
+        config.easyPlacementStatePatch = EASY_PLACEMENT_STATE_PATCH.getBooleanValue();
+        config.restoreSelectedSlot = RESTORE_SELECTED_SLOT.getBooleanValue();
+        config.requireAttackHeld = REQUIRE_ATTACK_HELD.getBooleanValue();
+        config.skipBlockEntities = SKIP_BLOCK_ENTITIES.getBooleanValue();
+        config.drainWater = DRAIN_WATER.getBooleanValue();
+        config.drainLava = DRAIN_LAVA.getBooleanValue();
+        config.lavaSafetyEnabled = LAVA_SAFETY_ENABLED.getBooleanValue();
+        config.lavaSafetyRadius = LAVA_SAFETY_RADIUS.getIntegerValue();
+        config.interactionRange = INTERACTION_RANGE_BLOCKS.getIntegerValue();
+        config.respectServerInteractionRange = RESPECT_SERVER_INTERACTION_RANGE.getBooleanValue();
+        config.miningUseViewTarget = MINING_USE_VIEW_TARGET.getBooleanValue();
+        config.showStatusMessages = SHOW_STATUS_MESSAGES.getBooleanValue();
+        config.targetPriority = LOOK_DIRECTION_PRIORITY.getBooleanValue()
+                ? EepConfig.TargetPriority.LOOK_DIRECTION
+                : EepConfig.TargetPriority.NEAREST;
+        config.openConfigHotkey = OPEN_CONFIG_GUI.getHotkeyStringValue();
+        config.openConfigF6Hotkey = OPEN_CONFIG_F6.getHotkeyStringValue();
+        config.openBlockWhitelistHotkey = OPEN_BLOCK_WHITELIST.getHotkeyStringValue();
+        config.openFluidMaterialsHotkey = OPEN_FLUID_MATERIALS.getHotkeyStringValue();
+        config.easyMiningHotkey = EASY_MINING_ENABLED.getKeybind().getStringValue();
+        config.easyPlacementHotkey = EASY_PLACEMENT_ENABLED.getKeybind().getStringValue();
+        config.fluidFillHotkey = FLUID_FILL_ENABLED.getKeybind().getStringValue();
+        config.save();
+    }
+}

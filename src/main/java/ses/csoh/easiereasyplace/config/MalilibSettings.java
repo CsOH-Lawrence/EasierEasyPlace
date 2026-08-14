@@ -49,9 +49,11 @@ public final class MalilibSettings {
             .apply("easiereasyplace.config.generic");
     public static final ConfigBoolean USE_LITEMATICA_PLACEMENT_PROTOCOL = new ConfigBoolean("useLitematicaPlacementProtocol", true)
             .apply("easiereasyplace.config.generic");
+    public static final ConfigBoolean EASY_PLACEMENT_STATE_PATCH = new ConfigBoolean("easyPlacementStatePatch", true)
+            .apply("easiereasyplace.config.generic");
     public static final ConfigBoolean RESTORE_SELECTED_SLOT = new ConfigBoolean("restoreSelectedSlot", true)
             .apply("easiereasyplace.config.generic");
-    public static final ConfigBoolean REQUIRE_ATTACK_HELD = new ConfigBoolean("requireAttackHeld", true)
+    public static final ConfigBoolean REQUIRE_ATTACK_HELD = new ConfigBoolean("requireAttackHeld", false)
             .apply("easiereasyplace.config.generic");
     public static final ConfigBoolean SKIP_BLOCK_ENTITIES = new ConfigBoolean("skipBlockEntities", true)
             .apply("easiereasyplace.config.generic");
@@ -59,11 +61,17 @@ public final class MalilibSettings {
             .apply("easiereasyplace.config.generic");
     public static final ConfigBoolean DRAIN_LAVA = new ConfigBoolean("drainLava", true)
             .apply("easiereasyplace.config.generic");
-    public static final ConfigInteger INTERACTION_RANGE_TENTHS = new ConfigInteger("interactionRangeTenths", 160, 10, 2560, true)
+    public static final ConfigBoolean LAVA_SAFETY_ENABLED = new ConfigBoolean("lavaSafetyEnabled", true)
+            .apply("easiereasyplace.config.generic");
+    public static final ConfigInteger LAVA_SAFETY_RADIUS = new ConfigInteger("lavaSafetyRadius", 2, 0, 6, true)
+            .apply("easiereasyplace.config.generic");
+    public static final ConfigInteger INTERACTION_RANGE_BLOCKS = new ConfigInteger("interactionRangeBlocks", 16, 1, 256, true)
             .apply("easiereasyplace.config.generic");
     public static final ConfigBoolean RESPECT_SERVER_INTERACTION_RANGE = new ConfigBoolean("respectServerInteractionRange", true)
             .apply("easiereasyplace.config.generic");
     public static final ConfigBoolean SHOW_STATUS_MESSAGES = new ConfigBoolean("showStatusMessages", true)
+            .apply("easiereasyplace.config.generic");
+    public static final ConfigBoolean MINING_USE_VIEW_TARGET = new ConfigBoolean("miningUseViewTarget", false)
             .apply("easiereasyplace.config.generic");
     public static final ConfigBoolean LOOK_DIRECTION_PRIORITY = new ConfigBoolean("lookDirectionPriority", false)
             .apply("easiereasyplace.config.generic");
@@ -78,7 +86,9 @@ public final class MalilibSettings {
             FLUID_FILL_ENABLED,
             DRAIN_WATER,
             DRAIN_LAVA,
-            INTERACTION_RANGE_TENTHS,
+            LAVA_SAFETY_ENABLED,
+            LAVA_SAFETY_RADIUS,
+            INTERACTION_RANGE_BLOCKS,
             RESPECT_SERVER_INTERACTION_RANGE,
             MINING_COOLDOWN,
             PLACEMENT_COOLDOWN,
@@ -87,9 +97,11 @@ public final class MalilibSettings {
             AUTO_SELECT_PLACEMENT_BLOCK,
             ROTATE_PLACEMENT_TO_MATCH_SCHEMATIC,
             USE_LITEMATICA_PLACEMENT_PROTOCOL,
+            EASY_PLACEMENT_STATE_PATCH,
             RESTORE_SELECTED_SLOT,
             REQUIRE_ATTACK_HELD,
             SKIP_BLOCK_ENTITIES,
+            MINING_USE_VIEW_TARGET,
             SHOW_STATUS_MESSAGES,
             LOOK_DIRECTION_PRIORITY);
 
@@ -192,13 +204,17 @@ public final class MalilibSettings {
         AUTO_SELECT_PLACEMENT_BLOCK.setBooleanValue(config.autoSelectPlacementBlock);
         ROTATE_PLACEMENT_TO_MATCH_SCHEMATIC.setBooleanValue(config.rotatePlacementToMatchSchematic);
         USE_LITEMATICA_PLACEMENT_PROTOCOL.setBooleanValue(config.useLitematicaPlacementProtocol);
+        EASY_PLACEMENT_STATE_PATCH.setBooleanValue(config.easyPlacementStatePatch);
         RESTORE_SELECTED_SLOT.setBooleanValue(config.restoreSelectedSlot);
         REQUIRE_ATTACK_HELD.setBooleanValue(config.requireAttackHeld);
         SKIP_BLOCK_ENTITIES.setBooleanValue(config.skipBlockEntities);
         DRAIN_WATER.setBooleanValue(config.drainWater);
         DRAIN_LAVA.setBooleanValue(config.drainLava);
-        INTERACTION_RANGE_TENTHS.setIntegerValue((int) Math.round(config.interactionRange * 10.0D));
+        LAVA_SAFETY_ENABLED.setBooleanValue(config.lavaSafetyEnabled);
+        LAVA_SAFETY_RADIUS.setIntegerValue(config.lavaSafetyRadius);
+        INTERACTION_RANGE_BLOCKS.setIntegerValue((int) Math.round(config.interactionRange));
         RESPECT_SERVER_INTERACTION_RANGE.setBooleanValue(config.respectServerInteractionRange);
+        MINING_USE_VIEW_TARGET.setBooleanValue(config.miningUseViewTarget);
         SHOW_STATUS_MESSAGES.setBooleanValue(config.showStatusMessages);
         LOOK_DIRECTION_PRIORITY.setBooleanValue(config.targetPriority == EepConfig.TargetPriority.LOOK_DIRECTION);
         OPEN_CONFIG_GUI.setHotkeyStringValue(config.openConfigHotkey);
@@ -222,13 +238,17 @@ public final class MalilibSettings {
         config.autoSelectPlacementBlock = AUTO_SELECT_PLACEMENT_BLOCK.getBooleanValue();
         config.rotatePlacementToMatchSchematic = ROTATE_PLACEMENT_TO_MATCH_SCHEMATIC.getBooleanValue();
         config.useLitematicaPlacementProtocol = USE_LITEMATICA_PLACEMENT_PROTOCOL.getBooleanValue();
+        config.easyPlacementStatePatch = EASY_PLACEMENT_STATE_PATCH.getBooleanValue();
         config.restoreSelectedSlot = RESTORE_SELECTED_SLOT.getBooleanValue();
         config.requireAttackHeld = REQUIRE_ATTACK_HELD.getBooleanValue();
         config.skipBlockEntities = SKIP_BLOCK_ENTITIES.getBooleanValue();
         config.drainWater = DRAIN_WATER.getBooleanValue();
         config.drainLava = DRAIN_LAVA.getBooleanValue();
-        config.interactionRange = INTERACTION_RANGE_TENTHS.getIntegerValue() / 10.0D;
+        config.lavaSafetyEnabled = LAVA_SAFETY_ENABLED.getBooleanValue();
+        config.lavaSafetyRadius = LAVA_SAFETY_RADIUS.getIntegerValue();
+        config.interactionRange = INTERACTION_RANGE_BLOCKS.getIntegerValue();
         config.respectServerInteractionRange = RESPECT_SERVER_INTERACTION_RANGE.getBooleanValue();
+        config.miningUseViewTarget = MINING_USE_VIEW_TARGET.getBooleanValue();
         config.showStatusMessages = SHOW_STATUS_MESSAGES.getBooleanValue();
         config.targetPriority = LOOK_DIRECTION_PRIORITY.getBooleanValue()
                 ? EepConfig.TargetPriority.LOOK_DIRECTION
