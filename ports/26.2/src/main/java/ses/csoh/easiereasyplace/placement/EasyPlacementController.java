@@ -36,7 +36,6 @@ import java.util.Optional;
  * The server remains the source of truth for range, permissions, item consumption and block state.
  */
 public final class EasyPlacementController {
-    private static final double INTERACTION_RANGE_TOLERANCE = 1.0D;
 
     private final EepConfig config;
     private int cooldown;
@@ -394,7 +393,7 @@ public final class EasyPlacementController {
         if (!config.respectServerInteractionRange) {
             return config.interactionRange;
         }
-        return Math.min(config.interactionRange, player.blockInteractionRange() + INTERACTION_RANGE_TOLERANCE);
+        return Math.min(config.interactionRange, player.blockInteractionRange());
     }
 
     private boolean isWithinActionRange(Player player, BlockPos pos) {
@@ -404,12 +403,7 @@ public final class EasyPlacementController {
         if (!config.respectServerInteractionRange) {
             return true;
         }
-        Vec3 eye = player.getEyePosition();
-        double dx = Math.max(Math.max(pos.getX() - eye.x, eye.x - (pos.getX() + 1)), 0.0D);
-        double dy = Math.max(Math.max(pos.getY() - eye.y, eye.y - (pos.getY() + 1)), 0.0D);
-        double dz = Math.max(Math.max(pos.getZ() - eye.z, eye.z - (pos.getZ() + 1)), 0.0D);
-        double range = player.blockInteractionRange() + INTERACTION_RANGE_TOLERANCE;
-        return dx * dx + dy * dy + dz * dz < range * range;
+        return player.isWithinBlockInteractionRange(pos, 0.0D);
     }
 
     private record PlaceMaterial(int slot) {

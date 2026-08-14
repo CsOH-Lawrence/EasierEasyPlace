@@ -19,7 +19,7 @@ public final class EepConfig {
             .resolve(EasierEasyPlaceClient.MOD_ID + ".json");
 
     /** Incremented only for user-facing configuration migrations. */
-    public int configVersion = 9;
+    public int configVersion = 17;
     public boolean easyMiningEnabled = false;
     public boolean easyPlacementEnabled = false;
     public int miningCooldownTicks = 2;
@@ -32,19 +32,25 @@ public final class EepConfig {
     /** Use state-aware hit positions and V3 protocol data for rails, stairs and attached blocks. */
     public boolean easyPlacementStatePatch = true;
     public boolean restoreSelectedSlot = true;
-    public boolean requireAttackHeld = true;
+    /** A click completes one selected safe target by default, like Easy Place completes one placement. */
+    public boolean requireAttackHeld = false;
     public boolean skipBlockEntities = true;
     public boolean showStatusMessages = true;
     public List<String> protectedBlockIds = defaultProtectedBlockIds();
     public boolean fluidFillEnabled = false;
     public boolean drainWater = true;
     public boolean drainLava = true;
+    public boolean lavaSafetyEnabled = true;
+    public int lavaSafetyRadius = 2;
     /** Client-side maximum range used to search projection targets, in blocks. */
     public double interactionRange = 16.0D;
-    /** When enabled, use the live block interaction range attribute sent by the server as a hard cap. */
+    /** Use the live block interaction range attribute sent by the server as a hard cap by default. */
     public boolean respectServerInteractionRange = true;
     public List<String> fluidFillBlockIds = new ArrayList<>(List.of(
             "minecraft:sand", "minecraft:red_sand", "minecraft:gravel", "minecraft:dirt", "minecraft:cobblestone"));
+    /** Use Litematica's exact ray-traced target for easy mining instead of the range clear queue. */
+    public boolean miningUseViewTarget = false;
+    /** NEAREST is retained for config compatibility and means deterministic north-east-to-south-west range order. */
     public TargetPriority targetPriority = TargetPriority.NEAREST;
     /** Stored separately because MaLiLib's hotkey editor owns the user-facing representation. */
     public String openConfigHotkey = "G,C";
@@ -95,10 +101,31 @@ public final class EepConfig {
             // JourneyMap commonly reserves B; G+C was chosen by the user for the next default.
             openConfigHotkey = "G,C";
         }
-        configVersion = 9;
+        if (configVersion < 11) {
+            // One-click range selection is the intended default; precise view tracing remains optional.
+            targetPriority = TargetPriority.NEAREST;
+        }
+        if (configVersion < 13) {
+            requireAttackHeld = false;
+        }
+        if (configVersion < 14) {
+            miningUseViewTarget = false;
+        }
+        if (configVersion < 15) {
+            respectServerInteractionRange = false;
+        }
+        if (configVersion < 16) {
+            lavaSafetyEnabled = true;
+            lavaSafetyRadius = 2;
+        }
+        if (configVersion < 17) {
+            respectServerInteractionRange = true;
+        }
+        configVersion = 17;
         interactionRange = Math.clamp(interactionRange, 1.0D, 256.0D);
         miningCooldownTicks = Math.clamp(miningCooldownTicks, 0, 40);
         placementCooldownTicks = Math.clamp(placementCooldownTicks, 0, 40);
+        lavaSafetyRadius = Math.clamp(lavaSafetyRadius, 0, 6);
         if (targetPriority == null) {
             targetPriority = TargetPriority.NEAREST;
         }

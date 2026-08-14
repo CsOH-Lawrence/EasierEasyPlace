@@ -20,7 +20,7 @@ abstract class MinecraftMixin {
 
     @Inject(method = "continueAttack", at = @At("HEAD"), cancellable = true)
     private void easiereasyplace$continueEasyMining(boolean attackKeyDown, CallbackInfo ci) {
-        if (EasierEasyPlaceClient.EASY_MINING.isMining()) {
+        if (EasierEasyPlaceClient.EASY_MINING.handleAttackTick((Minecraft) (Object) this, attackKeyDown)) {
             ci.cancel();
         }
     }
@@ -32,4 +32,3 @@ abstract class MinecraftMixin {
         }
     }
 }
-
