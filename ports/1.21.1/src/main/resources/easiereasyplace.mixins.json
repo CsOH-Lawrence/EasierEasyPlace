@@ -1,8 +1,9 @@
 {
   "required": true,
   "package": "ses.csoh.easiereasyplace.mixin",
-  "compatibilityLevel": "JAVA_25",
+  "compatibilityLevel": "JAVA_21",
   "client": [
+    "KeyMappingMixin",
     "MinecraftMixin"
   ],
   "injectors": {

@@ -49,12 +49,12 @@ Minecraft 1.20.1 没有服务器同步的 `blockInteractionRange` 属性，因�
 
 ## 构建
 
-在 Java 25 环境执行：
+将 `JAVA_HOME` 设为 JDK 17，并在本目录构建。
 
-首次构建前，请将下列仅编译期依赖下载至 `libs/` 目录，且保持文件名不变：
+首次构建前，将两个编译期依赖下载到本目录的 `libs/`，并使用下列文件名。
 
-- `litematica-fabric-26.1.1-0.27.1.jar`
-- `malilib-fabric-26.1.1-0.28.2.jar`
+- `litematica-fabric-1.20.1-0.15.4.jar` [下载 Litematica](https://modrinth.com/mod/litematica/version/1ZTpW1lr)
+- `malilib-fabric-1.20.1-0.16.3.jar` [下载 MaLiLib](https://modrinth.com/mod/malilib/version/V7yLDtJV)
 
 这两个第三方 jar 不会提交到本仓库，也不会被打入本模组成品。
 
@@ -62,4 +62,4 @@ Minecraft 1.20.1 没有服务器同步的 `blockInteractionRange` 属性，因�
 ./gradlew.bat build
 ```
 
-成品位于 `build/libs/easiereasyplace-1.20.1-0.8.0+1.20.1.jar`。
+成品位于 `build/libs/easiereasyplace-1.20.1-0.10.3+1.20.1.jar`。
