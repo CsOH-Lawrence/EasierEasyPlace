@@ -13,6 +13,7 @@ import fi.dy.masa.malilib.hotkeys.IHotkey;
 import fi.dy.masa.malilib.hotkeys.IKeybindManager;
 import fi.dy.masa.malilib.hotkeys.IKeybindProvider;
 import fi.dy.masa.malilib.hotkeys.KeyAction;
+import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
 import net.minecraft.network.chat.Component;
 
@@ -49,13 +50,33 @@ public final class MalilibSettings {
     public static final ConfigBoolean MINING_USE_VIEW_TARGET = new ConfigBoolean("miningUseViewTarget", false, "");
     public static final ConfigBoolean LOOK_DIRECTION_PRIORITY = new ConfigBoolean("lookDirectionPriority", false, "");
 
-    public static final List<IConfigBase> OPTIONS = List.of(
-            OPEN_CONFIG_GUI,
-            OPEN_CONFIG_F6,
-            OPEN_BLOCK_WHITELIST,
-            OPEN_FLUID_MATERIALS,
-            EASY_MINING_ENABLED,
+    public static final List<IConfigBase> PLACEMENT_OPTIONS = List.of(
             EASY_PLACEMENT_ENABLED,
+            INTERACTION_RANGE_BLOCKS,
+            RESPECT_SERVER_INTERACTION_RANGE,
+            PLACEMENT_COOLDOWN,
+            AUTO_SELECT_PLACEMENT_BLOCK,
+            ROTATE_PLACEMENT_TO_MATCH_SCHEMATIC,
+            USE_LITEMATICA_PLACEMENT_PROTOCOL,
+            EASY_PLACEMENT_STATE_PATCH,
+            LOOK_DIRECTION_PRIORITY,
+            RESTORE_SELECTED_SLOT,
+            SHOW_STATUS_MESSAGES);
+
+    public static final List<IConfigBase> MINING_OPTIONS = List.of(
+            EASY_MINING_ENABLED,
+            INTERACTION_RANGE_BLOCKS,
+            RESPECT_SERVER_INTERACTION_RANGE,
+            MINING_COOLDOWN,
+            REMOVE_MISMATCHED,
+            AUTO_SELECT_TOOL,
+            RESTORE_SELECTED_SLOT,
+            REQUIRE_ATTACK_HELD,
+            SKIP_BLOCK_ENTITIES,
+            MINING_USE_VIEW_TARGET,
+            SHOW_STATUS_MESSAGES);
+
+    public static final List<IConfigBase> FLUID_OPTIONS = List.of(
             FLUID_FILL_ENABLED,
             DRAIN_WATER,
             DRAIN_LAVA,
@@ -63,20 +84,46 @@ public final class MalilibSettings {
             LAVA_SAFETY_RADIUS,
             INTERACTION_RANGE_BLOCKS,
             RESPECT_SERVER_INTERACTION_RANGE,
-            MINING_COOLDOWN,
+            RESTORE_SELECTED_SLOT,
+            SHOW_STATUS_MESSAGES);
+
+    public static final List<IConfigBase> HOTKEY_OPTIONS = List.of(
+            OPEN_CONFIG_GUI,
+            OPEN_CONFIG_F6,
+            OPEN_BLOCK_WHITELIST,
+            OPEN_FLUID_MATERIALS,
+            EASY_PLACEMENT_ENABLED,
+            EASY_MINING_ENABLED,
+            FLUID_FILL_ENABLED);
+
+    public static final List<IConfigBase> OPTIONS = List.of(
+            OPEN_CONFIG_GUI,
+            OPEN_CONFIG_F6,
+            OPEN_BLOCK_WHITELIST,
+            OPEN_FLUID_MATERIALS,
+            EASY_PLACEMENT_ENABLED,
+            EASY_MINING_ENABLED,
+            FLUID_FILL_ENABLED,
+            INTERACTION_RANGE_BLOCKS,
+            RESPECT_SERVER_INTERACTION_RANGE,
             PLACEMENT_COOLDOWN,
-            REMOVE_MISMATCHED,
-            AUTO_SELECT_TOOL,
+            MINING_COOLDOWN,
             AUTO_SELECT_PLACEMENT_BLOCK,
             ROTATE_PLACEMENT_TO_MATCH_SCHEMATIC,
             USE_LITEMATICA_PLACEMENT_PROTOCOL,
             EASY_PLACEMENT_STATE_PATCH,
+            LOOK_DIRECTION_PRIORITY,
+            REMOVE_MISMATCHED,
+            AUTO_SELECT_TOOL,
             RESTORE_SELECTED_SLOT,
             REQUIRE_ATTACK_HELD,
             SKIP_BLOCK_ENTITIES,
             MINING_USE_VIEW_TARGET,
-            SHOW_STATUS_MESSAGES,
-            LOOK_DIRECTION_PRIORITY);
+            DRAIN_WATER,
+            DRAIN_LAVA,
+            LAVA_SAFETY_ENABLED,
+            LAVA_SAFETY_RADIUS,
+            SHOW_STATUS_MESSAGES);
 
     private static final List<IHotkey> HOTKEYS = List.of(
             OPEN_CONFIG_GUI, OPEN_CONFIG_F6, OPEN_BLOCK_WHITELIST, OPEN_FLUID_MATERIALS,
@@ -93,7 +140,7 @@ public final class MalilibSettings {
 
         @Override
         public void addHotkeys(IKeybindManager manager) {
-            manager.addHotkeysForCategory("更轻松的轻松放置", "easiereasyplace.hotkeys.category", HOTKEYS);
+            manager.addHotkeysForCategory(EasierEasyPlaceClient.MOD_ID, "easiereasyplace.hotkeys.category", HOTKEYS);
         }
     };
 
@@ -134,7 +181,7 @@ public final class MalilibSettings {
         }
         EASY_MINING_ENABLED.toggleBooleanValue();
         saveToPersistentConfig();
-        showToggleMessage("轻松挖掘", EASY_MINING_ENABLED.getBooleanValue());
+        showToggleMessage("easiereasyplace.config.generic.name.easyMiningEnabled", EASY_MINING_ENABLED.getBooleanValue());
         return true;
     }
 
@@ -144,7 +191,7 @@ public final class MalilibSettings {
         }
         FLUID_FILL_ENABLED.toggleBooleanValue();
         saveToPersistentConfig();
-        showToggleMessage("排流体模式", FLUID_FILL_ENABLED.getBooleanValue());
+        showToggleMessage("easiereasyplace.config.generic.name.fluidFillEnabled", FLUID_FILL_ENABLED.getBooleanValue());
         return true;
     }
 
@@ -154,14 +201,19 @@ public final class MalilibSettings {
         }
         EASY_PLACEMENT_ENABLED.toggleBooleanValue();
         saveToPersistentConfig();
-        showToggleMessage("远距轻松放置", EASY_PLACEMENT_ENABLED.getBooleanValue());
+        showToggleMessage("easiereasyplace.config.generic.name.easyPlacementEnabled", EASY_PLACEMENT_ENABLED.getBooleanValue());
         return true;
     }
 
-    private static void showToggleMessage(String name, boolean enabled) {
+    private static void showToggleMessage(String featureKey, boolean enabled) {
         Minecraft minecraft = Minecraft.getInstance();
         if (SHOW_STATUS_MESSAGES.getBooleanValue() && minecraft.player != null) {
-            minecraft.player.displayClientMessage(Component.literal(name + "：" + (enabled ? "开启" : "关闭")), true);
+            Component state = Component.translatable(enabled
+                            ? "easiereasyplace.message.state.on"
+                            : "easiereasyplace.message.state.off")
+                    .withStyle(enabled ? ChatFormatting.GREEN : ChatFormatting.RED);
+            minecraft.player.displayClientMessage(
+                    Component.translatable("easiereasyplace.message.toggle", Component.translatable(featureKey), state), true);
         }
     }
 
@@ -236,7 +288,3 @@ public final class MalilibSettings {
         config.save();
     }
 }
-
-
-
-

@@ -48,8 +48,7 @@ public final class EepConfig {
     public double interactionRange = 16.0D;
     /** Use the live block interaction range attribute sent by the server as a hard cap by default. */
     public boolean respectServerInteractionRange = true;
-    public List<String> fluidFillBlockIds = new ArrayList<>(List.of(
-            "minecraft:sand", "minecraft:red_sand", "minecraft:gravel", "minecraft:dirt", "minecraft:cobblestone"));
+    public List<String> fluidFillBlockIds = defaultFluidFillBlockIds();
     /** Use Litematica's exact ray-traced target for easy mining instead of the range clear queue. */
     public boolean miningUseViewTarget = false;
     /** NEAREST is retained for config compatibility and means deterministic north-east-to-south-west range order. */
@@ -163,7 +162,7 @@ public final class EepConfig {
         fluidFillBlockIds = sanitizeBlockIds(fluidFillBlockIds, 5);
     }
 
-    private static List<String> defaultProtectedBlockIds() {
+    public static List<String> defaultProtectedBlockIds() {
         List<String> ids = new ArrayList<>(List.of(
                 "minecraft:barrel", "minecraft:chest", "minecraft:trapped_chest", "minecraft:ender_chest",
                 "minecraft:hopper", "minecraft:dispenser", "minecraft:dropper", "minecraft:furnace",
@@ -176,6 +175,11 @@ public final class EepConfig {
         }
         ids.add("minecraft:shulker_box");
         return ids;
+    }
+
+    public static List<String> defaultFluidFillBlockIds() {
+        return new ArrayList<>(List.of(
+                "minecraft:sand", "minecraft:red_sand", "minecraft:gravel", "minecraft:dirt", "minecraft:cobblestone"));
     }
 
     private static List<String> sanitizeBlockIds(List<String> ids, int maximum) {

@@ -1,35 +1,37 @@
 package ses.csoh.easiereasyplace.mining;
 
 import ses.csoh.easiereasyplace.config.EepConfig;
-import fi.dy.masa.litematica.data.DataManager;
-import fi.dy.masa.litematica.schematic.placement.SchematicPlacementManager;
+import ses.csoh.easiereasyplace.util.PlacementQueryHelper;
 import fi.dy.masa.litematica.util.RayTraceUtils;
 import fi.dy.masa.litematica.world.SchematicWorldHandler;
 import fi.dy.masa.malilib.util.IntBoundingBox;
+import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.registries.BuiltInRegistries;
-import net.minecraft.network.protocol.game.ServerboundSetCarriedItemPacket;
 import net.minecraft.network.chat.Component;
+import net.minecraft.network.protocol.game.ServerboundSetCarriedItemPacket;
 import net.minecraft.tags.FluidTags;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.enchantment.Enchantments;
+import net.minecraft.world.item.enchantment.EnchantmentHelper;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.FallingBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.material.FluidState;
+import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.EntityHitResult;
 import net.minecraft.world.phys.Vec3;
 
 import java.util.ArrayDeque;
-import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashSet;
 import java.util.List;
@@ -45,7 +47,8 @@ public final class EasyMiningController {
     private static final int FLUID_SETTLE_TIMEOUT_TICKS = 120;
     private static final int FLUID_SETTLE_MINIMUM_TICKS = 3;
     private static final int FLUID_FALL_SCAN_DEPTH = 32;
-    /** 1.20.1 predates the synchronised interaction-range attribute; vanilla survival uses 4.5 blocks. */
+    private static final int HINT_COOLDOWN_TICKS = 40;
+    private static final int MAX_FLUID_ATTEMPTS_PER_TICK = 4;
     private static final double VANILLA_INTERACTION_RANGE = 4.5D;
 
     private final EepConfig config;
@@ -53,6 +56,7 @@ public final class EasyMiningController {
     private Direction activeFace;
     private boolean activeFluidRecovery;
     private Block activeFluidRecoveryBlock;
+    /** Remembers whether the temporary filler replaced lava, after the lava state itself is gone. */
     private boolean activeFluidRecoveryWasLava;
     private BlockPos pendingFluidTarget;
     private Block pendingFluidBlock;
@@ -62,9 +66,12 @@ public final class EasyMiningController {
     private int originalHotbarSlot = -1;
     private int automaticallySelectedSlot = -1;
     private int cooldown;
+    private int hintCooldown;
     /** Set by a normal easy-mining action; continues only while the player keeps attack held. */
     private boolean queuedMining;
+    /** Holds one pass over projected fluids plus their immediate, non-projected fluid neighbours. */
     private boolean queuedFluidFill;
+    /** A safety abort consumes the held attack until it is released, so it cannot fall through to vanilla. */
     private boolean fluidSafetyLocked;
     private final ArrayDeque<FluidQueueTarget> fluidBoundaryTargets = new ArrayDeque<>();
     private final Set<BlockPos> handledFluidTargets = new HashSet<>();
@@ -74,6 +81,26 @@ public final class EasyMiningController {
 
     public EasyMiningController(EepConfig config) {
         this.config = config;
+    }
+
+    public void reset() {
+        activeTarget = null;
+        activeFace = null;
+        activeFluidRecovery = false;
+        activeFluidRecoveryBlock = null;
+        activeFluidRecoveryWasLava = false;
+        pendingFluidTarget = null;
+        pendingFluidBlock = null;
+        pendingFluidBoundaryTarget = false;
+        pendingFluidWasLava = false;
+        fluidWaitTicks = 0;
+        originalHotbarSlot = -1;
+        automaticallySelectedSlot = -1;
+        cooldown = 0;
+        hintCooldown = 0;
+        queuedMining = false;
+        fluidSafetyLocked = false;
+        endFluidQueue();
     }
 
     public boolean tryStart(Minecraft minecraft) {
@@ -100,8 +127,7 @@ public final class EasyMiningController {
             return false;
         }
         if (cooldown > 0) {
-            // Do not leak a repeat click through to vanilla during the short queue cooldown. That
-            // would make a one-click operation unexpectedly start breaking the crosshair block.
+            // Do not leak a repeat click through to vanilla during the short queue cooldown.
             return config.easyMiningEnabled || config.fluidFillEnabled;
         }
 
@@ -131,12 +157,17 @@ public final class EasyMiningController {
         if (cooldown > 0) {
             cooldown--;
         }
+        if (hintCooldown > 0) {
+            hintCooldown--;
+        }
 
         if (pendingFluidTarget != null) {
             tickPendingFluidFill(minecraft);
             return;
         }
         if (activeTarget == null) {
+            // Starting a new queued target belongs to Minecraft.continueAttack(), where vanilla
+            // normally advances block breaking. Only discard the queue here after a release.
             if (queuedMining && !minecraft.options.keyAttack.isDown()) {
                 finish(minecraft);
             } else if (queuedFluidFill && !minecraft.options.keyAttack.isDown()) {
@@ -147,6 +178,7 @@ public final class EasyMiningController {
         }
         if (minecraft.player == null || minecraft.level == null || minecraft.gameMode == null) {
             finish(minecraft);
+            endFluidQueue();
             return;
         }
         if (minecraft.screen != null) {
@@ -155,8 +187,12 @@ public final class EasyMiningController {
             return;
         }
 
-        if (minecraft.level.getBlockState(activeTarget).isAir()) {
-            finish(minecraft, queuedMining && !activeFluidRecovery);
+        BlockState actual = minecraft.level.getBlockState(activeTarget);
+        if (isActiveTargetCompleted(actual)) {
+            // Keep the hotbar session alive during continuous held-attack mining or fluid passes.
+            boolean keepSession = (queuedMining && !activeFluidRecovery)
+                    || (activeFluidRecovery && queuedFluidFill && minecraft.options.keyAttack.isDown());
+            finish(minecraft, keepSession);
             return;
         }
 
@@ -177,15 +213,18 @@ public final class EasyMiningController {
             stop(minecraft);
             return;
         }
-
     }
 
-    /** True while this mod owns the attack key, including the brief wait for a falling fill block. */
+    /** True while this mod owns the attack key, including a queued fluid-fill pass. */
     public boolean isMining() {
         return isHandlingAction() || queuedFluidFill;
     }
 
-    /** Runs from vanilla's per-tick attack path, so one target keeps its breaking progress. */
+    /**
+     * Runs from Minecraft.continueAttack(), the same per-tick path vanilla uses to advance block
+     * breaking. Keeping progression here prevents an automatic target from being restarted by
+     * the regular input loop and lets a held attack key re-arm when the player walks to a new area.
+     */
     public boolean handleAttackTick(Minecraft minecraft, boolean attackKeyDown) {
         refreshConfigCache();
         if (minecraft.screen != null || minecraft.hitResult instanceof EntityHitResult) {
@@ -206,15 +245,20 @@ public final class EasyMiningController {
             }
             return config.fluidFillEnabled;
         }
+
         if (pendingFluidTarget != null) {
             return true;
         }
+
         if (activeTarget != null) {
             if (minecraft.player == null || minecraft.level == null || minecraft.gameMode == null) {
                 finish(minecraft);
+                endFluidQueue();
                 return true;
             }
-            if (minecraft.level.getBlockState(activeTarget).isAir()) {
+            BlockState actual = minecraft.level.getBlockState(activeTarget);
+            if (isActiveTargetCompleted(actual)) {
+                // tick() will observe the completed block and select the next queued target.
                 return true;
             }
             if (activeFluidRecovery) {
@@ -229,8 +273,11 @@ public final class EasyMiningController {
             if (!actionEnabled || !isActiveTargetStillValid(minecraft)
                     || (config.requireAttackHeld && !attackKeyDown)) {
                 stop(minecraft);
+                // Do not leak this same held attack to the crosshair block after an automatic
+                // target becomes invalid.
                 return true;
             }
+
             minecraft.gameMode.continueDestroyBlock(activeTarget, activeFace);
             return true;
         }
@@ -249,6 +296,7 @@ public final class EasyMiningController {
             if (cooldown > 0) {
                 return true;
             }
+
             boolean started = tryStartFluidFill(minecraft);
             if (!started) {
                 finish(minecraft);
@@ -265,16 +313,32 @@ public final class EasyMiningController {
             if (cooldown > 0) {
                 return true;
             }
+
             boolean started = tryStartMining(minecraft);
             if (!started) {
+                // The run has reached the end of the current reachable placement. Restore the
+                // original hotbar slot only now, not after each instantly-broken block.
                 finish(minecraft);
             }
             return started;
         }
+
+        // startAttack() only fires for the initial click. If the player keeps holding the key
+        // after finishing one selection and walks to another, continueAttack() re-arms mining.
         if (!attackKeyDown || !config.easyMiningEnabled || config.fluidFillEnabled || !canUseBase(minecraft)) {
             return false;
         }
         return tryStartMining(minecraft);
+    }
+
+    private boolean isActiveTargetCompleted(BlockState actual) {
+        if (actual.isAir()) {
+            return true;
+        }
+        // When draining water/lava, adjacent fluid can flow back into the cell on the exact tick
+        // the temporary filler breaks. Treat that as a completed break so the fluid queue continues.
+        return activeFluidRecovery && !actual.getFluidState().isEmpty()
+                && (activeFluidRecoveryBlock == null || !actual.is(activeFluidRecoveryBlock));
     }
 
     private boolean tryStartFluidFill(Minecraft minecraft) {
@@ -283,48 +347,63 @@ public final class EasyMiningController {
             abortFluidForSafety(minecraft, initialSafetyFailure);
             return false;
         }
-        // Do this first: without a usable hotbar material there is no reason to scan the schematic.
         Optional<FillMaterial> material = findFillMaterial(minecraft.player);
         if (material.isEmpty()) {
+            if (config.showStatusMessages && hintCooldown <= 0
+                    && findNearestCandidate(minecraft, true, false).isPresent()) {
+                minecraft.player.displayClientMessage(
+                        Component.translatable("easiereasyplace.message.fluid.missingMaterial")
+                                .withStyle(ChatFormatting.YELLOW), true);
+                hintCooldown = HINT_COOLDOWN_TICKS;
+            }
             return false;
         }
-        while (true) {
+
+        int attempts = 0;
+        while (attempts++ < MAX_FLUID_ATTEMPTS_PER_TICK) {
             Optional<FluidTargetSelection> selection = findFluidTarget(minecraft);
             if (selection.isEmpty()) {
                 return false;
             }
-            FluidSafetyFailure safetyFailure = getFluidSafetyFailure(minecraft, selection.get().candidate().pos(),
-                    selection.get().candidate().actualState().getFluidState().is(FluidTags.LAVA));
+            Candidate candidate = selection.get().candidate();
+            boolean isLava = candidate.actualState().getFluidState().is(FluidTags.LAVA);
+            FluidSafetyFailure safetyFailure = getFluidSafetyFailure(minecraft, candidate.pos(), isLava);
             if (safetyFailure != FluidSafetyFailure.NONE) {
                 abortFluidForSafety(minecraft, safetyFailure);
                 return false;
             }
-            Optional<BlockHitResult> hit = findPlacementHit(minecraft.level, selection.get().candidate().pos(), minecraft.player);
+
+            Optional<BlockHitResult> hit = candidate.placementHit() != null
+                    ? Optional.of(candidate.placementHit())
+                    : findPlacementHit(minecraft.level, candidate.pos(), minecraft.player);
             if (hit.isEmpty()) {
                 acceptFluidTarget(selection.get(), minecraft);
                 continue;
             }
+
             selectHotbarSlot(minecraft, material.get().slot());
             InteractionResult result = minecraft.gameMode.useItemOn(minecraft.player, InteractionHand.MAIN_HAND, hit.get());
             if (!result.consumesAction()) {
                 acceptFluidTarget(selection.get(), minecraft);
                 continue;
             }
+
             minecraft.player.swing(InteractionHand.MAIN_HAND);
             acceptFluidTarget(selection.get(), minecraft);
-            pendingFluidTarget = selection.get().candidate().pos();
+            pendingFluidTarget = candidate.pos();
             pendingFluidBlock = material.get().block();
             pendingFluidBoundaryTarget = selection.get().boundaryTarget();
-            pendingFluidWasLava = selection.get().candidate().actualState().getFluidState().is(FluidTags.LAVA);
+            pendingFluidWasLava = isLava;
             fluidWaitTicks = 0;
             return true;
         }
+        return false;
     }
 
     private void tickPendingFluidFill(Minecraft minecraft) {
         if (minecraft.player == null || minecraft.level == null || minecraft.gameMode == null
                 || minecraft.screen != null || !config.fluidFillEnabled || pendingFluidTarget == null
-                || (!pendingFluidBoundaryTarget && !isInsideEnabledPlacement(pendingFluidTarget))) {
+                || (!pendingFluidBoundaryTarget && !PlacementQueryHelper.isInsideEnabledPlacement(pendingFluidTarget))) {
             finish(minecraft);
             endFluidQueue();
             return;
@@ -353,9 +432,15 @@ public final class EasyMiningController {
             }
             return;
         }
+        // Check lava/footing safety on the actual settled block position as well (for falling sand/gravel).
+        FluidSafetyFailure settledSafety = getFluidSafetyFailure(minecraft, settledBlock.get(), pendingFluidWasLava);
+        if (settledSafety != FluidSafetyFailure.NONE) {
+            abortFluidForSafety(minecraft, settledSafety);
+            return;
+        }
         if (!isWithinActionRange(minecraft.player, settledBlock.get())) {
             // The block is real, but sending a destroy packet outside the advertised reach is undesirable.
-            // Keep waiting so the player can approach it while still holding the use key.
+            // Keep waiting so the player can approach it while still holding the attack key.
             if (fluidWaitTicks >= FLUID_SETTLE_TIMEOUT_TICKS) {
                 finish(minecraft);
                 endFluidQueue();
@@ -378,6 +463,9 @@ public final class EasyMiningController {
     private boolean beginMining(Minecraft minecraft, BlockPos target, BlockState actual, Direction face,
                                 boolean fluidRecovery, Block recoveryBlock, boolean recoveryWasLava) {
         selectBestTool(minecraft, actual);
+        // Fast tools (for example Efficiency V shovel on dirt) can finish in startDestroyBlock()
+        // itself. A per-target delay would then dominate the run and make it look as if each
+        // instant block needed several separate clicks.
         boolean instantBreak = actual.getDestroyProgress(minecraft.player, minecraft.level, target) >= 1.0F;
         activeTarget = target;
         activeFace = face;
@@ -400,7 +488,7 @@ public final class EasyMiningController {
                 && minecraft.level != null
                 && minecraft.gameMode != null
                 && SchematicWorldHandler.getSchematicWorld() != null
-                && hasEnabledPlacement();
+                && PlacementQueryHelper.hasEnabledPlacement();
     }
 
     private Optional<Candidate> findMiningTarget(Minecraft minecraft) {
@@ -415,16 +503,29 @@ public final class EasyMiningController {
     }
 
     private Optional<FluidTargetSelection> findFluidTarget(Minecraft minecraft) {
-        while (!fluidBoundaryTargets.isEmpty()) {
+        // Boundary targets are processed before the next projected seed. They are deliberately
+        // one block away from a seed only; this prevents a whole connected ocean from becoming an
+        // unbounded flood-fill operation.
+        int deferredCount = 0;
+        int initialSize = fluidBoundaryTargets.size();
+        while (!fluidBoundaryTargets.isEmpty() && deferredCount < initialSize) {
             FluidQueueTarget queuedTarget = fluidBoundaryTargets.peekFirst();
             Optional<Candidate> candidate = boundaryFluidCandidate(minecraft, queuedTarget.pos());
             if (candidate.isPresent()) {
                 return Optional.of(new FluidTargetSelection(candidate.get(), !queuedTarget.projectionSeed(),
                         queuedTarget.projectionSeed(), true));
             }
-            fluidBoundaryTargets.removeFirst();
+            // If the cell is still drainable fluid inside reach but lacks a solid support face right
+            // now, move it to the back of the queue so it can be retried once neighbours solidify.
+            FluidQueueTarget popped = fluidBoundaryTargets.removeFirst();
+            BlockState state = minecraft.level.getBlockState(popped.pos());
+            if (isDrainableFluid(state, state.getFluidState()) && isWithinActionRange(minecraft.player, popped.pos())) {
+                fluidBoundaryTargets.addLast(popped);
+                deferredCount++;
+            }
         }
-        return findNearestCandidate(minecraft, true)
+
+        return findNearestCandidate(minecraft, true, true)
                 .map(candidate -> new FluidTargetSelection(candidate, false, true, false));
     }
 
@@ -435,22 +536,28 @@ public final class EasyMiningController {
         if (!isDrainableFluid(actual, fluid) || !isWithinActionRange(player, pos)) {
             return Optional.empty();
         }
-        double deltaX = pos.getX() + 0.5D - player.getX();
-        double deltaY = pos.getY() + 0.5D - player.getY();
-        double deltaZ = pos.getZ() + 0.5D - player.getZ();
+        Optional<BlockHitResult> hit = findPlacementHit(minecraft.level, pos, player);
+        if (hit.isEmpty()) {
+            return Optional.empty();
+        }
+        Vec3 eye = player.getEyePosition();
+        double deltaX = pos.getX() + 0.5D - eye.x;
+        double deltaY = pos.getY() + 0.5D - eye.y;
+        double deltaZ = pos.getZ() + 0.5D - eye.z;
         return Optional.of(new Candidate(pos.immutable(), actual, faceTowardsPlayer(player, pos),
-                deltaX * deltaX + deltaY * deltaY + deltaZ * deltaZ));
+                deltaX * deltaX + deltaY * deltaY + deltaZ * deltaZ, hit.get()));
     }
 
     private void acceptFluidTarget(FluidTargetSelection selection, Minecraft minecraft) {
         BlockPos pos = selection.candidate().pos();
         handledFluidTargets.add(pos);
-        if (selection.queuedTarget()) {
+        if (selection.queuedTarget() && !fluidBoundaryTargets.isEmpty()) {
             fluidBoundaryTargets.removeFirst();
         }
         if (!selection.expandsNeighbours()) {
             return;
         }
+
         Level schematicWorld = SchematicWorldHandler.getSchematicWorld();
         for (Direction direction : Direction.values()) {
             BlockPos neighbour = pos.relative(direction);
@@ -461,8 +568,9 @@ public final class EasyMiningController {
             if (!isDrainableFluid(state, state.getFluidState()) || !isWithinActionRange(minecraft.player, neighbour)) {
                 continue;
             }
-            boolean inProjection = isInsideEnabledPlacement(neighbour);
+            boolean inProjection = PlacementQueryHelper.isInsideEnabledPlacement(neighbour);
             if (inProjection && (schematicWorld == null || !shouldClear(schematicWorld.getBlockState(neighbour), state))) {
+                // A fluid explicitly required by the schematic remains untouched.
                 continue;
             }
             handledFluidTargets.add(neighbour.immutable());
@@ -488,7 +596,7 @@ public final class EasyMiningController {
         if (config.miningUseViewTarget) {
             return findRayTracedCandidate(minecraft, fluidOnly);
         }
-        return findNearestCandidate(minecraft, fluidOnly);
+        return findNearestCandidate(minecraft, fluidOnly, fluidOnly);
     }
 
     private Optional<Candidate> findRayTracedCandidate(Minecraft minecraft, boolean fluidOnly) {
@@ -516,7 +624,7 @@ public final class EasyMiningController {
         Level realWorld = minecraft.level;
         Player player = minecraft.player;
         BlockPos pos = hit.getBlockPos();
-        if (!isWithinActionRange(player, pos) || !isInsideEnabledPlacement(pos)) {
+        if (!isWithinActionRange(player, pos) || !PlacementQueryHelper.isInsideEnabledPlacement(pos)) {
             return Optional.empty();
         }
 
@@ -527,14 +635,21 @@ public final class EasyMiningController {
             if (!isDrainableFluid(actual, fluid) || !shouldClear(planned, actual)) {
                 return Optional.empty();
             }
-        } else if (!fluid.isEmpty() || actual.isAir() || !shouldClear(planned, actual) || isProtected(actual)) {
+            Optional<BlockHitResult> placeHit = findPlacementHit(realWorld, pos, player);
+            if (placeHit.isEmpty()) {
+                return Optional.empty();
+            }
+            return Optional.of(new Candidate(pos.immutable(), actual, hit.getDirection(), 0.0D, placeHit.get()));
+        }
+        if (!fluid.isEmpty() || actual.isAir() || !shouldClear(planned, actual)
+                || isProtected(actual) || isUnbreakableForPlayer(realWorld, pos, actual, player)) {
             return Optional.empty();
         }
-        return Optional.of(new Candidate(pos.immutable(), actual, hit.getDirection(), 0.0D));
+        return Optional.of(new Candidate(pos.immutable(), actual, hit.getDirection(), 0.0D, null));
     }
 
     /** One-click range selection, matching the convenience-oriented placement controller. */
-    private Optional<Candidate> findNearestCandidate(Minecraft minecraft, boolean fluidOnly) {
+    private Optional<Candidate> findNearestCandidate(Minecraft minecraft, boolean fluidOnly, boolean requirePlacementHit) {
         Level schematicWorld = SchematicWorldHandler.getSchematicWorld();
         Level realWorld = minecraft.level;
         Player player = minecraft.player;
@@ -542,106 +657,74 @@ public final class EasyMiningController {
         double searchRange = getEffectiveSearchRange(player);
         int radius = (int) Math.ceil(searchRange);
         double maxDistanceSquared = searchRange * searchRange;
-        double playerX = player.getX();
-        double playerY = player.getY();
-        double playerZ = player.getZ();
+        Vec3 eye = player.getEyePosition();
+        int worldMinY = realWorld.getMinBuildHeight();
+        int worldMaxY = (realWorld.getMaxBuildHeight() - 1);
         Comparator<Candidate> ordering = targetOrdering();
 
         Candidate best = null;
-        for (IntBoundingBox box : getRelevantPlacementBoxes(center, radius)) {
+        for (IntBoundingBox box : PlacementQueryHelper.getRelevantPlacementBoxes(center, radius)) {
             int minX = Math.max(box.minX, center.getX() - radius);
-            int minY = Math.max(box.minY, center.getY() - radius);
+            int minY = Math.max(Math.max(box.minY, center.getY() - radius), worldMinY);
             int minZ = Math.max(box.minZ, center.getZ() - radius);
             int maxX = Math.min(box.maxX, center.getX() + radius);
-            int maxY = Math.min(box.maxY, center.getY() + radius);
+            int maxY = Math.min(Math.min(box.maxY, center.getY() + radius), worldMaxY);
             int maxZ = Math.min(box.maxZ, center.getZ() + radius);
             BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
             for (int x = minX; x <= maxX; x++) {
                 for (int y = minY; y <= maxY; y++) {
                     for (int z = minZ; z <= maxZ; z++) {
-                    pos.set(x, y, z);
-                    double centerX = pos.getX() + 0.5D;
-                    double centerY = pos.getY() + 0.5D;
-                    double centerZ = pos.getZ() + 0.5D;
-                    double playerDeltaX = centerX - playerX;
-                    double playerDeltaY = centerY - playerY;
-                    double playerDeltaZ = centerZ - playerZ;
-                    double distanceSquared = playerDeltaX * playerDeltaX
-                            + playerDeltaY * playerDeltaY + playerDeltaZ * playerDeltaZ;
-                    if (distanceSquared > maxDistanceSquared) {
-                        continue;
-                    }
-                    if (!isWithinActionRange(player, pos)) {
-                        continue;
-                    }
+                        pos.set(x, y, z);
+                        double playerDeltaX = pos.getX() + 0.5D - eye.x;
+                        double playerDeltaY = pos.getY() + 0.5D - eye.y;
+                        double playerDeltaZ = pos.getZ() + 0.5D - eye.z;
+                        double distanceSquared = playerDeltaX * playerDeltaX
+                                + playerDeltaY * playerDeltaY + playerDeltaZ * playerDeltaZ;
+                        if (distanceSquared > maxDistanceSquared) {
+                            continue;
+                        }
+                        if (!isWithinActionRange(player, pos)) {
+                            continue;
+                        }
 
-                    BlockState planned = schematicWorld.getBlockState(pos);
-                    BlockState actual = realWorld.getBlockState(pos);
-                    FluidState fluid = actual.getFluidState();
-                    if (fluidOnly) {
-                        if (handledFluidTargets.contains(pos) || !isDrainableFluid(actual, fluid)
-                                || !shouldClear(planned, actual)) {
-                            continue;
+                        BlockState planned = schematicWorld.getBlockState(pos);
+                        BlockState actual = realWorld.getBlockState(pos);
+                        FluidState fluid = actual.getFluidState();
+                        BlockHitResult placementHit = null;
+                        if (fluidOnly) {
+                            if (handledFluidTargets.contains(pos) || !isDrainableFluid(actual, fluid)
+                                    || !shouldClear(planned, actual)) {
+                                continue;
+                            }
+                            if (requirePlacementHit) {
+                                Optional<BlockHitResult> hit = findPlacementHit(realWorld, pos, player);
+                                if (hit.isEmpty()) {
+                                    continue;
+                                }
+                                placementHit = hit.get();
+                            }
+                        } else {
+                            if (!fluid.isEmpty() || actual.isAir() || !shouldClear(planned, actual)
+                                    || isProtected(actual) || isUnbreakableForPlayer(realWorld, pos, actual, player)) {
+                                continue;
+                            }
                         }
-                    } else {
-                        if (!fluid.isEmpty() || actual.isAir() || !shouldClear(planned, actual) || isProtected(actual)) {
-                            continue;
-                        }
-                    }
 
                         Candidate next = new Candidate(pos.immutable(), actual, faceTowardsPlayer(player, pos),
-                                distanceSquared);
-                    if (best == null || ordering.compare(next, best) < 0) {
-                        best = next;
+                                distanceSquared, placementHit);
+                        if (best == null || ordering.compare(next, best) < 0) {
+                            best = next;
+                        }
                     }
                 }
             }
-        }
         }
 
         return Optional.ofNullable(best);
     }
 
-    /**
-     * Query Litematica's placement-part index first, then only inspect blocks inside enabled
-     * projected boxes. This avoids an O(range^3) scan of empty world space at large work ranges.
-     */
-    private static List<IntBoundingBox> getRelevantPlacementBoxes(BlockPos center, int radius) {
-        SchematicPlacementManager manager = DataManager.getSchematicPlacementManager();
-        if (manager == null) {
-            return List.of();
-        }
-
-        int minX = center.getX() - radius;
-        int minY = center.getY() - radius;
-        int minZ = center.getZ() - radius;
-        int maxX = center.getX() + radius;
-        int maxY = center.getY() + radius;
-        int maxZ = center.getZ() + radius;
-        int minChunkX = minX >> 4;
-        int maxChunkX = maxX >> 4;
-        int minChunkZ = minZ >> 4;
-        int maxChunkZ = maxZ >> 4;
-        Set<IntBoundingBox> boxes = new HashSet<>();
-
-        for (int chunkX = minChunkX; chunkX <= maxChunkX; chunkX++) {
-            for (int chunkZ = minChunkZ; chunkZ <= maxChunkZ; chunkZ++) {
-                for (SchematicPlacementManager.PlacementPart part : manager.getPlacementPartsInChunk(chunkX, chunkZ)) {
-                    if (!part.getPlacement().isEnabled()
-                            || !part.getPlacement().getEnabledRelativeSubRegionPlacements()
-                                    .containsKey(part.getSubRegionName())) {
-                        continue;
-                    }
-                    IntBoundingBox box = part.getBox();
-                    if (box.maxX >= minX && box.minX <= maxX
-                            && box.maxY >= minY && box.minY <= maxY
-                            && box.maxZ >= minZ && box.minZ <= maxZ) {
-                        boxes.add(box);
-                    }
-                }
-            }
-        }
-        return new ArrayList<>(boxes);
+    private static boolean isUnbreakableForPlayer(Level world, BlockPos pos, BlockState state, Player player) {
+        return !player.getAbilities().instabuild && state.getDestroySpeed(world, pos) < 0.0F;
     }
 
     private Comparator<Candidate> targetOrdering() {
@@ -659,6 +742,11 @@ public final class EasyMiningController {
                 || (config.drainLava && state.is(FluidTags.LAVA));
     }
 
+    /**
+     * Safety guard for unattended fluid work. It deliberately makes no movement or emergency
+     * placement packets: a client-only mod cannot reliably save a falling player on every server.
+     * Instead it refuses nearby lava work before the player's footing is compromised.
+     */
     private FluidSafetyFailure getFluidSafetyFailure(Minecraft minecraft, BlockPos target, boolean targetWasLava) {
         if (!config.lavaSafetyEnabled || minecraft.player == null || minecraft.level == null) {
             return FluidSafetyFailure.NONE;
@@ -667,6 +755,9 @@ public final class EasyMiningController {
         Level world = minecraft.level;
         if (isPlayerTouchingLava(world, player)) {
             return FluidSafetyFailure.PLAYER_TOUCHING_LAVA;
+        }
+        if (target != null && isSupportingPlayerFeet(player, target)) {
+            return FluidSafetyFailure.UNSTABLE_FOOTING;
         }
         if (!targetWasLava) {
             return FluidSafetyFailure.NONE;
@@ -681,19 +772,71 @@ public final class EasyMiningController {
     }
 
     private static boolean isPlayerTouchingLava(Level world, Player player) {
-        BlockPos feet = BlockPos.containing(player.getX(), player.getBoundingBox().minY + 0.01D, player.getZ());
-        return world.getFluidState(feet).is(FluidTags.LAVA)
-                || world.getFluidState(feet.above()).is(FluidTags.LAVA)
-                || world.getFluidState(feet.above(2)).is(FluidTags.LAVA);
+        if (player.isInLava()) {
+            return true;
+        }
+        AABB box = player.getBoundingBox().inflate(0.01D);
+        int minX = (int) Math.floor(box.minX);
+        int maxX = (int) Math.floor(box.maxX);
+        int minY = (int) Math.floor(box.minY);
+        int maxY = (int) Math.floor(box.maxY);
+        int minZ = (int) Math.floor(box.minZ);
+        int maxZ = (int) Math.floor(box.maxZ);
+        BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
+        for (int x = minX; x <= maxX; x++) {
+            for (int y = minY; y <= maxY; y++) {
+                for (int z = minZ; z <= maxZ; z++) {
+                    pos.set(x, y, z);
+                    if (world.getFluidState(pos).is(FluidTags.LAVA)) {
+                        return true;
+                    }
+                }
+            }
+        }
+        return false;
     }
 
     private static boolean hasStableFooting(Level world, Player player) {
         if (player.getAbilities().flying) {
             return true;
         }
-        BlockPos support = BlockPos.containing(player.getX(), player.getBoundingBox().minY - 0.05D, player.getZ());
-        BlockState state = world.getBlockState(support);
-        return state.getFluidState().isEmpty() && !state.getCollisionShape(world, support).isEmpty();
+        if (!player.onGround()) {
+            return false;
+        }
+        AABB box = player.getBoundingBox();
+        int supportY = (int) Math.floor(box.minY - 0.05D);
+        int minX = (int) Math.floor(box.minX);
+        int maxX = (int) Math.floor(box.maxX);
+        int minZ = (int) Math.floor(box.minZ);
+        int maxZ = (int) Math.floor(box.maxZ);
+        BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
+        for (int x = minX; x <= maxX; x++) {
+            for (int z = minZ; z <= maxZ; z++) {
+                pos.set(x, supportY, z);
+                BlockState state = world.getBlockState(pos);
+                if (state.getFluidState().isEmpty() && !state.getCollisionShape(world, pos).isEmpty()) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    private static boolean isSupportingPlayerFeet(Player player, BlockPos target) {
+        if (player.getAbilities().flying) {
+            return false;
+        }
+        AABB box = player.getBoundingBox();
+        int supportY = (int) Math.floor(box.minY - 0.05D);
+        if (target.getY() != supportY) {
+            return false;
+        }
+        int minX = (int) Math.floor(box.minX);
+        int maxX = (int) Math.floor(box.maxX);
+        int minZ = (int) Math.floor(box.minZ);
+        int maxZ = (int) Math.floor(box.maxZ);
+        return target.getX() >= minX && target.getX() <= maxX
+                && target.getZ() >= minZ && target.getZ() <= maxZ;
     }
 
     private boolean isInsideLavaSafetyBuffer(Player player, BlockPos target) {
@@ -728,7 +871,7 @@ public final class EasyMiningController {
                 case LAVA_TOO_CLOSE -> "easiereasyplace.message.fluidSafety.lavaTooClose";
                 case NONE -> "easiereasyplace.message.fluidSafety.stopped";
             };
-            minecraft.player.displayClientMessage(Component.translatable(key), true);
+            minecraft.player.displayClientMessage(Component.translatable(key).withStyle(ChatFormatting.RED), true);
         }
     }
 
@@ -753,7 +896,7 @@ public final class EasyMiningController {
 
         BlockState actual = minecraft.level.getBlockState(activeTarget);
         if (actual.isAir() || !isWithinActionRange(minecraft.player, activeTarget)
-                || (!activeFluidRecovery && !isInsideEnabledPlacement(activeTarget))) {
+                || (!activeFluidRecovery && !PlacementQueryHelper.isInsideEnabledPlacement(activeTarget))) {
             return false;
         }
         if (activeFluidRecovery) {
@@ -761,6 +904,7 @@ public final class EasyMiningController {
         }
         return actual.getFluidState().isEmpty()
                 && !isProtected(actual)
+                && !isUnbreakableForPlayer(minecraft.level, activeTarget, actual, minecraft.player)
                 && shouldClear(schematicWorld.getBlockState(activeTarget), actual);
     }
 
@@ -820,57 +964,31 @@ public final class EasyMiningController {
         return Optional.empty();
     }
 
-    /** Minecraft 1.20.1 has no synchronised range attribute, so use its vanilla survival reach. */
+    /**
+     * A large work range is only a client-side search bound. When the default safety option is
+     * on, the current server-synchronised player attribute caps that search.
+     */
     private double getEffectiveSearchRange(Player player) {
-        return config.respectServerInteractionRange
-                ? Math.min(config.interactionRange, VANILLA_INTERACTION_RANGE)
-                : config.interactionRange;
+        if (!config.respectServerInteractionRange) {
+            return config.interactionRange;
+        }
+        return Math.min(config.interactionRange, VANILLA_INTERACTION_RANGE);
     }
 
     private boolean isWithinActionRange(Player player, BlockPos pos) {
         if (player.getEyePosition().distanceToSqr(Vec3.atCenterOf(pos)) > config.interactionRange * config.interactionRange) {
             return false;
         }
-        return !config.respectServerInteractionRange || isWithinVanillaInteractionRange(player, pos);
+        return !config.respectServerInteractionRange || isWithinServerInteractionRange(player, pos);
     }
 
-    private static boolean isWithinVanillaInteractionRange(Player player, BlockPos pos) {
-        Vec3 eye = player.getEyePosition();
-        double dx = Math.max(Math.max(pos.getX() - eye.x, eye.x - (pos.getX() + 1)), 0.0D);
-        double dy = Math.max(Math.max(pos.getY() - eye.y, eye.y - (pos.getY() + 1)), 0.0D);
-        double dz = Math.max(Math.max(pos.getZ() - eye.z, eye.z - (pos.getZ() + 1)), 0.0D);
-        return dx * dx + dy * dy + dz * dz < VANILLA_INTERACTION_RANGE * VANILLA_INTERACTION_RANGE;
+    /** Uses the same strict block-AABB reach test as the current vanilla player implementation. */
+    private static boolean isWithinServerInteractionRange(Player player, BlockPos pos) {
+        return player.getEyePosition().distanceToSqr(Vec3.atCenterOf(pos)) <= VANILLA_INTERACTION_RANGE * VANILLA_INTERACTION_RANGE;
     }
 
     private boolean shouldClear(BlockState planned, BlockState actual) {
         return planned.isAir() || (config.removeMismatchedBlocks && !planned.equals(actual));
-    }
-
-    /**
-     * A schematic world returns air both for projected air and for coordinates that do not belong
-     * to a placement.  Only placement parts distinguish those cases.  Without this guard, an
-     * unloaded/empty schematic would make every nearby world block look removable.
-     */
-    private static boolean isInsideEnabledPlacement(BlockPos pos) {
-        SchematicPlacementManager manager = DataManager.getSchematicPlacementManager();
-        if (manager == null) {
-            return false;
-        }
-        int chunkX = pos.getX() >> 4;
-        int chunkZ = pos.getZ() >> 4;
-        return manager.getPlacementPartsInChunk(chunkX, chunkZ).stream()
-                .anyMatch(part -> part.getPlacement().isEnabled()
-                        && part.getPlacement().getEnabledRelativeSubRegionPlacements()
-                                .containsKey(part.getSubRegionName())
-                        && part.getBox().containsPos(pos));
-    }
-
-    /** Avoids a full cube scan when Litematica has no enabled, visible sub-region at all. */
-    private static boolean hasEnabledPlacement() {
-        SchematicPlacementManager manager = DataManager.getSchematicPlacementManager();
-        return manager != null && manager.getAllSchematicsPlacements().stream()
-                .anyMatch(placement -> placement.isEnabled()
-                        && !placement.getEnabledRelativeSubRegionPlacements().isEmpty());
     }
 
     private void selectBestTool(Minecraft minecraft, BlockState blockState) {
@@ -881,17 +999,38 @@ public final class EasyMiningController {
         Inventory inventory = minecraft.player.getInventory();
         int selected = inventory.selected;
         int bestSlot = selected;
-        float bestSpeed = inventory.getItem(selected).getDestroySpeed(blockState);
+        boolean requiresCorrectTool = blockState.requiresCorrectToolForDrops();
+        ItemStack selectedStack = inventory.getItem(selected);
+        boolean bestCorrect = !requiresCorrectTool || selectedStack.isCorrectToolForDrops(blockState);
+        float bestSpeed = effectiveDestroySpeed(selectedStack, blockState);
 
         for (int slot = 0; slot < Inventory.getSelectionSize(); slot++) {
+            if (slot == selected) {
+                continue;
+            }
             ItemStack stack = inventory.getItem(slot);
-            float speed = stack.getDestroySpeed(blockState);
-            if (speed > bestSpeed) {
+            boolean correct = !requiresCorrectTool || stack.isCorrectToolForDrops(blockState);
+            float speed = effectiveDestroySpeed(stack, blockState);
+            if ((correct && !bestCorrect) || (correct == bestCorrect && speed > bestSpeed)) {
+                bestCorrect = correct;
                 bestSpeed = speed;
                 bestSlot = slot;
             }
         }
         selectHotbarSlot(minecraft, bestSlot);
+    }
+
+    private static float effectiveDestroySpeed(ItemStack stack, BlockState blockState) {
+        float baseSpeed = stack.getDestroySpeed(blockState);
+        if (baseSpeed <= 1.0F) {
+            return baseSpeed;
+        }
+        int efficiencyLevel = getEfficiencyLevel(stack);
+        return efficiencyLevel > 0 ? baseSpeed + (efficiencyLevel * efficiencyLevel + 1) : baseSpeed;
+    }
+
+    private static int getEfficiencyLevel(ItemStack stack) {
+        return EnchantmentHelper.getItemEnchantmentLevel(Enchantments.BLOCK_EFFICIENCY, stack);
     }
 
     private void selectHotbarSlot(Minecraft minecraft, int slot) {
@@ -950,11 +1089,11 @@ public final class EasyMiningController {
         finish(minecraft, false);
     }
 
-    private void finish(Minecraft minecraft, boolean keepQueuedMining) {
-        if (!keepQueuedMining) {
+    private void finish(Minecraft minecraft, boolean keepSession) {
+        if (!keepSession) {
             if (originalHotbarSlot >= 0 && config.restoreSelectedSlot && minecraft.player != null
-                && minecraft.getConnection() != null
-                && minecraft.player.getInventory().selected == automaticallySelectedSlot) {
+                    && minecraft.getConnection() != null
+                    && minecraft.player.getInventory().selected == automaticallySelectedSlot) {
                 minecraft.player.getInventory().selected = originalHotbarSlot;
                 minecraft.getConnection().send(new ServerboundSetCarriedItemPacket(originalHotbarSlot));
             }
@@ -971,12 +1110,13 @@ public final class EasyMiningController {
         pendingFluidBoundaryTarget = false;
         pendingFluidWasLava = false;
         fluidWaitTicks = 0;
-        if (!keepQueuedMining) {
+        if (!keepSession) {
             queuedMining = false;
         }
     }
 
-    private record Candidate(BlockPos pos, BlockState actualState, Direction face, double distanceSquared) {
+    private record Candidate(BlockPos pos, BlockState actualState, Direction face, double distanceSquared,
+                             BlockHitResult placementHit) {
     }
 
     private record FluidTargetSelection(Candidate candidate, boolean boundaryTarget, boolean expandsNeighbours,

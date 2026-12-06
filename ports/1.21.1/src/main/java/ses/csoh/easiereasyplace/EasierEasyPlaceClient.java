@@ -15,6 +15,8 @@ public final class EasierEasyPlaceClient implements ClientModInitializer {
     public static final EasyMiningController EASY_MINING = new EasyMiningController(CONFIG);
     public static final EasyPlacementController EASY_PLACEMENT = new EasyPlacementController(CONFIG);
 
+    private boolean wasInWorld;
+
     @Override
     public void onInitializeClient() {
         MalilibSettings.initialize();
@@ -23,8 +25,14 @@ public final class EasierEasyPlaceClient implements ClientModInitializer {
     }
 
     private void onClientTick(Minecraft minecraft) {
+        boolean inWorld = minecraft.level != null && minecraft.player != null;
+        if (!inWorld && wasInWorld) {
+            EASY_MINING.reset();
+            EASY_PLACEMENT.reset();
+        }
+        wasInWorld = inWorld;
+
         EASY_MINING.tick(minecraft);
         EASY_PLACEMENT.tick();
     }
 }
-

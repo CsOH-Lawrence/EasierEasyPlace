@@ -1,6 +1,7 @@
 package ses.csoh.easiereasyplace.gui;
 
 import ses.csoh.easiereasyplace.EasierEasyPlaceClient;
+import ses.csoh.easiereasyplace.config.EepConfig;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.EditBox;
@@ -15,128 +16,230 @@ import net.minecraft.world.level.block.Blocks;
 
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
 
 /**
- * A compact inventory/JEI-inspired block selector. The left grid is the saved list and the
- * searchable right grid is the block catalogue; click a right slot to add and a left slot to remove.
+ * A compact inventory/JEI-inspired block selector with live search, mouse-wheel pagination,
+ * selected-item highlights, and one-click reset to defaults.
  */
 public final class BlockPickerScreen extends Screen {
     private static final int COLUMNS = 9;
-    private static final int ROWS = 4;
+    private static final int ROWS = 5;
     private static final int SLOT_SIZE = 20;
     private static final int PAGE_SIZE = COLUMNS * ROWS;
+    private static final int PANEL_WIDTH = COLUMNS * SLOT_SIZE + 16; // 196px
+    private static final int PANEL_GAP = 14;
+    private static final int PANEL_TOP = 24;
+    private static final int PANEL_HEIGHT = 176;
+    private static final int GRID_Y = 70;
 
     private final Screen parent;
     private final PickerMode mode;
     private String search = "";
     private int selectedPage;
     private int cataloguePage;
-    private int leftX;
-    private int rightX;
-    private int gridY;
+    private int leftPanelX;
+    private int rightPanelX;
+    private int leftGridX;
+    private int rightGridX;
     private EditBox searchBox;
+    private Button leftPrevBtn;
+    private Button leftNextBtn;
+    private Button rightPrevBtn;
+    private Button rightNextBtn;
+    private final List<Button> slotButtons = new ArrayList<>();
     private List<Block> selectedBlocks = List.of();
+    private Set<String> selectedIdSet = Set.of();
     private List<Block> visibleCatalogue = List.of();
 
     public BlockPickerScreen(Screen parent, PickerMode mode) {
-        super(Component.literal(mode.title));
+        super(Component.translatable(mode.titleKey));
         this.parent = parent;
         this.mode = mode;
     }
 
     @Override
     protected void init() {
-        int totalWidth = Math.min(472, this.width - 20);
-        this.leftX = (this.width - totalWidth) / 2;
-        this.rightX = this.leftX + 242;
-        this.gridY = 66;
-        this.selectedBlocks = getConfiguredBlocks();
-        this.visibleCatalogue = getFilteredCatalogue();
+        int totalWidth = PANEL_WIDTH * 2 + PANEL_GAP;
+        this.leftPanelX = Math.max(8, (this.width - totalWidth) / 2);
+        this.rightPanelX = this.leftPanelX + PANEL_WIDTH + PANEL_GAP;
+        this.leftGridX = this.leftPanelX + 8;
+        this.rightGridX = this.rightPanelX + 8;
 
-        this.searchBox = this.addRenderableWidget(new EditBox(this.font, this.rightX + 6, 35, 218, 18,
-                Component.literal("搜索方块")));
+        this.searchBox = this.addRenderableWidget(new EditBox(
+                this.font, this.rightPanelX + 8, 46, PANEL_WIDTH - 36, 16,
+                Component.translatable("easiereasyplace.gui.picker.search")));
         this.searchBox.setValue(this.search);
-        this.searchBox.setHint(Component.literal("按名称或 ID 搜索"));
+        this.searchBox.setHint(Component.translatable("easiereasyplace.gui.picker.searchHint"));
+        this.searchBox.setResponder(value -> {
+            String normalized = value.trim().toLowerCase(Locale.ROOT);
+            if (!normalized.equals(this.search)) {
+                this.search = normalized;
+                this.cataloguePage = 0;
+                refreshListsAndSlotButtons();
+            }
+        });
 
-        this.addRenderableWidget(Button.builder(Component.literal("搜索"), button -> {
-            this.search = this.searchBox.getValue().trim().toLowerCase(Locale.ROOT);
+        this.addRenderableWidget(Button.builder(Component.literal("×"), button -> {
+            this.searchBox.setValue("");
+            this.search = "";
             this.cataloguePage = 0;
-            this.rebuildWidgets();
-        }).bounds(this.rightX + 162, 55, 62, 16).build());
-        this.addRenderableWidget(Button.builder(Component.literal("完成"), button -> this.onClose())
-                .bounds(this.leftX + 74, 178, 80, 20).build());
-        this.addRenderableWidget(Button.builder(Component.literal("‹"), button -> {
+            refreshListsAndSlotButtons();
+        }).bounds(this.rightPanelX + PANEL_WIDTH - 24, 46, 16, 16).build());
+
+        this.addRenderableWidget(Button.builder(Component.translatable("easiereasyplace.gui.picker.reset"), button -> resetDefaults())
+                .bounds(this.leftPanelX + 8, 46, 86, 16).build());
+        this.addRenderableWidget(Button.builder(Component.translatable("easiereasyplace.gui.picker.clear"), button -> clearAll())
+                .bounds(this.leftPanelX + 102, 46, 86, 16).build());
+
+        int pagerY = PANEL_TOP + PANEL_HEIGHT - 24;
+        this.leftPrevBtn = this.addRenderableWidget(Button.builder(Component.literal("‹"), button -> {
             this.selectedPage = Math.max(0, this.selectedPage - 1);
-            this.rebuildWidgets();
-        }).bounds(this.leftX + 6, 178, 22, 20).build());
-        this.addRenderableWidget(Button.builder(Component.literal("›"), button -> {
+            refreshSlotButtonsOnly();
+        }).bounds(this.leftPanelX + 8, pagerY, 22, 18).build());
+        this.leftNextBtn = this.addRenderableWidget(Button.builder(Component.literal("›"), button -> {
             this.selectedPage = Math.min(lastSelectedPage(), this.selectedPage + 1);
-            this.rebuildWidgets();
-        }).bounds(this.leftX + 202, 178, 22, 20).build());
-        this.addRenderableWidget(Button.builder(Component.literal("‹"), button -> {
+            refreshSlotButtonsOnly();
+        }).bounds(this.leftPanelX + PANEL_WIDTH - 30, pagerY, 22, 18).build());
+
+        this.rightPrevBtn = this.addRenderableWidget(Button.builder(Component.literal("‹"), button -> {
             this.cataloguePage = Math.max(0, this.cataloguePage - 1);
-            this.rebuildWidgets();
-        }).bounds(this.rightX + 6, 178, 22, 20).build());
-        this.addRenderableWidget(Button.builder(Component.literal("›"), button -> {
+            refreshSlotButtonsOnly();
+        }).bounds(this.rightPanelX + 8, pagerY, 22, 18).build());
+        this.rightNextBtn = this.addRenderableWidget(Button.builder(Component.literal("›"), button -> {
             this.cataloguePage = Math.min(lastCataloguePage(), this.cataloguePage + 1);
-            this.rebuildWidgets();
-        }).bounds(this.rightX + 202, 178, 22, 20).build());
+            refreshSlotButtonsOnly();
+        }).bounds(this.rightPanelX + PANEL_WIDTH - 30, pagerY, 22, 18).build());
 
-        addSelectedSlotButtons();
-        addCatalogueSlotButtons();
+        this.addRenderableWidget(Button.builder(Component.translatable("gui.done"), button -> this.onClose())
+                .bounds(this.width / 2 - 50, PANEL_TOP + PANEL_HEIGHT + 8, 100, 20).build());
+
+        refreshListsAndSlotButtons();
     }
 
-    private void addSelectedSlotButtons() {
-        int offset = this.selectedPage * PAGE_SIZE;
-        for (int index = 0; index < PAGE_SIZE && offset + index < this.selectedBlocks.size(); index++) {
-            Block block = this.selectedBlocks.get(offset + index);
-            this.addRenderableWidget(Button.builder(Component.empty(), button -> removeBlock(block))
-                    .bounds(slotX(this.leftX, index), slotY(index), 18, 18).build());
-        }
+    private void refreshListsAndSlotButtons() {
+        this.selectedBlocks = getConfiguredBlocks();
+        this.selectedIdSet = new HashSet<>(configuredIds());
+        this.visibleCatalogue = getFilteredCatalogue();
+        this.selectedPage = Math.min(this.selectedPage, lastSelectedPage());
+        this.cataloguePage = Math.min(this.cataloguePage, lastCataloguePage());
+        refreshSlotButtonsOnly();
     }
 
-    private void addCatalogueSlotButtons() {
-        int offset = this.cataloguePage * PAGE_SIZE;
-        for (int index = 0; index < PAGE_SIZE && offset + index < this.visibleCatalogue.size(); index++) {
-            Block block = this.visibleCatalogue.get(offset + index);
-            this.addRenderableWidget(Button.builder(Component.empty(), button -> addBlock(block))
-                    .bounds(slotX(this.rightX, index), slotY(index), 18, 18).build());
+    private void refreshSlotButtonsOnly() {
+        for (Button btn : this.slotButtons) {
+            this.removeWidget(btn);
         }
+        this.slotButtons.clear();
+
+        int leftOffset = this.selectedPage * PAGE_SIZE;
+        for (int index = 0; index < PAGE_SIZE && leftOffset + index < this.selectedBlocks.size(); index++) {
+            Block block = this.selectedBlocks.get(leftOffset + index);
+            Button btn = this.addRenderableWidget(Button.builder(Component.empty(), button -> removeBlock(block))
+                    .bounds(slotX(this.leftGridX, index), slotY(index), 18, 18).build());
+            this.slotButtons.add(btn);
+        }
+
+        int rightOffset = this.cataloguePage * PAGE_SIZE;
+        for (int index = 0; index < PAGE_SIZE && rightOffset + index < this.visibleCatalogue.size(); index++) {
+            Block block = this.visibleCatalogue.get(rightOffset + index);
+            Button btn = this.addRenderableWidget(Button.builder(Component.empty(), button -> toggleCatalogueBlock(block))
+                    .bounds(slotX(this.rightGridX, index), slotY(index), 18, 18).build());
+            this.slotButtons.add(btn);
+        }
+
+        this.leftPrevBtn.active = this.selectedPage > 0;
+        this.leftNextBtn.active = this.selectedPage < lastSelectedPage();
+        this.rightPrevBtn.active = this.cataloguePage > 0;
+        this.rightNextBtn.active = this.cataloguePage < lastCataloguePage();
+    }
+
+    @Override
+    public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
+        if (scrollY != 0.0D && mouseY >= PANEL_TOP && mouseY <= PANEL_TOP + PANEL_HEIGHT) {
+            int delta = scrollY > 0 ? -1 : 1;
+            if (mouseX >= this.leftPanelX && mouseX <= this.leftPanelX + PANEL_WIDTH) {
+                int next = Math.clamp(this.selectedPage + delta, 0, lastSelectedPage());
+                if (next != this.selectedPage) {
+                    this.selectedPage = next;
+                    refreshSlotButtonsOnly();
+                }
+                return true;
+            }
+            if (mouseX >= this.rightPanelX && mouseX <= this.rightPanelX + PANEL_WIDTH) {
+                int next = Math.clamp(this.cataloguePage + delta, 0, lastCataloguePage());
+                if (next != this.cataloguePage) {
+                    this.cataloguePage = next;
+                    refreshSlotButtonsOnly();
+                }
+                return true;
+            }
+        }
+        return super.mouseScrolled(mouseX, mouseY, scrollX, scrollY);
     }
 
     @Override
     public void extractRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float tickProgress) {
         this.extractMenuBackground(graphics);
-        graphics.fill(this.leftX - 6, 26, this.leftX + 230, 204, 0xE0182638);
-        graphics.fill(this.rightX - 6, 26, this.rightX + 230, 204, 0xE0182638);
-        graphics.outline(this.leftX - 6, 26, 236, 178, 0xFF6688AA);
-        graphics.outline(this.rightX - 6, 26, 236, 178, 0xFF6688AA);
-        graphics.centeredText(this.font, this.title, this.width / 2, 10, 0xFFFFFF);
-        graphics.text(this.font, Component.literal(mode.leftTitle), this.leftX, 36, 0xFFE5D39A);
-        graphics.text(this.font, Component.literal("方块目录（点击添加）"), this.rightX, 36, 0xFFB8D7FF);
-        graphics.text(this.font, Component.literal(mode.limitText(this.selectedBlocks.size())), this.leftX, 51, 0xFFB0B0B0);
-        graphics.text(this.font, Component.literal(pageText(this.selectedPage, lastSelectedPage())), this.leftX + 31, 184, 0xFFB0B0B0);
-        graphics.text(this.font, Component.literal(pageText(this.cataloguePage, lastCataloguePage())), this.rightX + 31, 184, 0xFFB0B0B0);
+
+        graphics.fill(this.leftPanelX, PANEL_TOP, this.leftPanelX + PANEL_WIDTH, PANEL_TOP + PANEL_HEIGHT, 0xE6142030);
+        graphics.fill(this.rightPanelX, PANEL_TOP, this.rightPanelX + PANEL_WIDTH, PANEL_TOP + PANEL_HEIGHT, 0xE6142030);
+        graphics.outline(this.leftPanelX, PANEL_TOP, PANEL_WIDTH, PANEL_HEIGHT, 0xFF5D84AD);
+        graphics.outline(this.rightPanelX, PANEL_TOP, PANEL_WIDTH, PANEL_HEIGHT, 0xFF5D84AD);
+
+        graphics.centeredText(this.font, this.title, this.width / 2, 9, 0xFFFFFFFF);
+        graphics.text(this.font, Component.translatable(mode.leftTitleKey), this.leftPanelX + 8, 32, 0xFFE5D39A);
+        String limitLabel = this.selectedBlocks.size() + "/" + this.mode.maximumEntries;
+        graphics.text(this.font, Component.literal(limitLabel),
+                this.leftPanelX + PANEL_WIDTH - 8 - this.font.width(limitLabel), 32, 0xFFB8C4D4);
+
+        graphics.text(this.font, Component.translatable("easiereasyplace.gui.picker.catalogue"),
+                this.rightPanelX + 8, 32, 0xFFB8D7FF);
+        String matchCount = String.valueOf(this.visibleCatalogue.size());
+        graphics.text(this.font, Component.literal(matchCount),
+                this.rightPanelX + PANEL_WIDTH - 8 - this.font.width(matchCount), 32, 0xFFB8C4D4);
+
+        int pagerTextY = PANEL_TOP + PANEL_HEIGHT - 19;
+        graphics.centeredText(this.font, Component.literal(pageText(this.selectedPage, lastSelectedPage())),
+                this.leftPanelX + PANEL_WIDTH / 2, pagerTextY, 0xFFB8C4D4);
+        graphics.centeredText(this.font, Component.literal(pageText(this.cataloguePage, lastCataloguePage())),
+                this.rightPanelX + PANEL_WIDTH / 2, pagerTextY, 0xFFB8C4D4);
 
         super.extractRenderState(graphics, mouseX, mouseY, tickProgress);
-        drawSlots(graphics, mouseX, mouseY, this.leftX, this.selectedBlocks, this.selectedPage, true);
-        drawSlots(graphics, mouseX, mouseY, this.rightX, this.visibleCatalogue, this.cataloguePage, false);
+        drawSlots(graphics, mouseX, mouseY, this.leftGridX, this.selectedBlocks, this.selectedPage, true);
+        drawSlots(graphics, mouseX, mouseY, this.rightGridX, this.visibleCatalogue, this.cataloguePage, false);
     }
 
-    private void drawSlots(GuiGraphicsExtractor graphics, int mouseX, int mouseY, int x, List<Block> blocks, int page,
-                           boolean removable) {
+    private void drawSlots(GuiGraphicsExtractor graphics, int mouseX, int mouseY, int gridX, List<Block> blocks,
+                           int page, boolean removable) {
         int offset = page * PAGE_SIZE;
         for (int index = 0; index < PAGE_SIZE && offset + index < blocks.size(); index++) {
-            int slotX = slotX(x, index);
-            int slotY = slotY(index);
+            int sx = slotX(gridX, index);
+            int sy = slotY(index);
             Block block = blocks.get(offset + index);
+            String id = BuiltInRegistries.BLOCK.getKey(block).toString();
+            boolean alreadySelected = !removable && this.selectedIdSet.contains(id);
+            if (alreadySelected) {
+                graphics.fill(sx + 1, sy + 1, sx + 17, sy + 17, 0x5539D353);
+                graphics.outline(sx, sy, 18, 18, 0xFF4ADE80);
+            }
             ItemStack stack = new ItemStack(block);
-            graphics.item(stack, slotX + 1, slotY + 1);
-            if (mouseX >= slotX && mouseX < slotX + 18 && mouseY >= slotY && mouseY < slotY + 18) {
+            graphics.item(stack, sx + 1, sy + 1);
+            if (removable && this.mode == PickerMode.FLUID_MATERIALS) {
+                graphics.text(this.font, String.valueOf(offset + index + 1), sx + 2, sy + 1, 0xFFFFE082);
+            }
+            if (mouseX >= sx && mouseX < sx + 18 && mouseY >= sy && mouseY < sy + 18) {
                 graphics.setTooltipForNextFrame(this.font, stack, mouseX, mouseY);
-                graphics.text(this.font, removable ? "×" : "+", slotX + 12, slotY, removable ? 0xFFFF7777 : 0xFF77FF77);
+                if (removable) {
+                    graphics.text(this.font, "×", sx + 11, sy, 0xFFFF7777);
+                } else if (alreadySelected) {
+                    graphics.text(this.font, "✓", sx + 11, sy, 0xFF77FF77);
+                } else {
+                    graphics.text(this.font, "+", sx + 11, sy, 0xFF77FF77);
+                }
             }
         }
     }
@@ -151,22 +254,43 @@ public final class BlockPickerScreen extends Screen {
         return false;
     }
 
-    private void addBlock(Block block) {
+    private void toggleCatalogueBlock(Block block) {
         String id = BuiltInRegistries.BLOCK.getKey(block).toString();
         List<String> ids = configuredIds();
-        if (ids.contains(id) || ids.size() >= this.mode.maximumEntries) {
-            return;
+        if (ids.contains(id)) {
+            ids.remove(id);
+        } else {
+            if (ids.size() >= this.mode.maximumEntries) {
+                return;
+            }
+            ids.add(id);
         }
-        ids.add(id);
         EasierEasyPlaceClient.CONFIG.save();
-        this.rebuildWidgets();
+        refreshListsAndSlotButtons();
     }
 
     private void removeBlock(Block block) {
         configuredIds().remove(BuiltInRegistries.BLOCK.getKey(block).toString());
         EasierEasyPlaceClient.CONFIG.save();
-        this.selectedPage = Math.min(this.selectedPage, lastSelectedPage());
-        this.rebuildWidgets();
+        refreshListsAndSlotButtons();
+    }
+
+    private void resetDefaults() {
+        if (this.mode == PickerMode.WHITELIST) {
+            EasierEasyPlaceClient.CONFIG.protectedBlockIds = EepConfig.defaultProtectedBlockIds();
+        } else {
+            EasierEasyPlaceClient.CONFIG.fluidFillBlockIds = EepConfig.defaultFluidFillBlockIds();
+        }
+        EasierEasyPlaceClient.CONFIG.save();
+        this.selectedPage = 0;
+        refreshListsAndSlotButtons();
+    }
+
+    private void clearAll() {
+        configuredIds().clear();
+        EasierEasyPlaceClient.CONFIG.save();
+        this.selectedPage = 0;
+        refreshListsAndSlotButtons();
     }
 
     private List<String> configuredIds() {
@@ -218,30 +342,26 @@ public final class BlockPickerScreen extends Screen {
         return (page + 1) + " / " + (lastPage + 1);
     }
 
-    private int slotX(int x, int index) {
-        return x + (index % COLUMNS) * SLOT_SIZE;
+    private int slotX(int gridX, int index) {
+        return gridX + (index % COLUMNS) * SLOT_SIZE;
     }
 
     private int slotY(int index) {
-        return this.gridY + (index / COLUMNS) * SLOT_SIZE;
+        return GRID_Y + (index / COLUMNS) * SLOT_SIZE;
     }
 
     public enum PickerMode {
-        WHITELIST("方块保护白名单", "保护列表（点击移除）", 512),
-        FLUID_MATERIALS("排流体填充物", "填充物（点击移除）", 5);
+        WHITELIST("easiereasyplace.gui.picker.whitelist.title", "easiereasyplace.gui.picker.whitelist.left", 512),
+        FLUID_MATERIALS("easiereasyplace.gui.picker.fluid.title", "easiereasyplace.gui.picker.fluid.left", 5);
 
-        private final String title;
-        private final String leftTitle;
+        private final String titleKey;
+        private final String leftTitleKey;
         private final int maximumEntries;
 
-        PickerMode(String title, String leftTitle, int maximumEntries) {
-            this.title = title;
-            this.leftTitle = leftTitle;
+        PickerMode(String titleKey, String leftTitleKey, int maximumEntries) {
+            this.titleKey = titleKey;
+            this.leftTitleKey = leftTitleKey;
             this.maximumEntries = maximumEntries;
-        }
-
-        private String limitText(int size) {
-            return "已选 " + size + " / " + this.maximumEntries;
         }
     }
 }

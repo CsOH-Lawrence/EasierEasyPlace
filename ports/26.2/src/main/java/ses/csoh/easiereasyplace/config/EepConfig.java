@@ -40,14 +40,15 @@ public final class EepConfig {
     public boolean fluidFillEnabled = false;
     public boolean drainWater = true;
     public boolean drainLava = true;
+    /** Stop unattended lava draining before the player can lose a safe foothold. */
     public boolean lavaSafetyEnabled = true;
+    /** Horizontal no-drain buffer around the player's feet while processing lava. Zero disables only this buffer. */
     public int lavaSafetyRadius = 2;
     /** Client-side maximum range used to search projection targets, in blocks. */
     public double interactionRange = 16.0D;
     /** Use the live block interaction range attribute sent by the server as a hard cap by default. */
     public boolean respectServerInteractionRange = true;
-    public List<String> fluidFillBlockIds = new ArrayList<>(List.of(
-            "minecraft:sand", "minecraft:red_sand", "minecraft:gravel", "minecraft:dirt", "minecraft:cobblestone"));
+    public List<String> fluidFillBlockIds = defaultFluidFillBlockIds();
     /** Use Litematica's exact ray-traced target for easy mining instead of the range clear queue. */
     public boolean miningUseViewTarget = false;
     /** NEAREST is retained for config compatibility and means deterministic north-east-to-south-west range order. */
@@ -112,13 +113,20 @@ public final class EepConfig {
             miningUseViewTarget = false;
         }
         if (configVersion < 15) {
+            // This mod is intended to send the client-side work range to servers that explicitly
+            // permit it (such as Carpet with antiCheatDisabled). The old default silently capped
+            // every range to vanilla reach before any packet could be sent.
             respectServerInteractionRange = false;
         }
         if (configVersion < 16) {
+            // Existing users receive the safer unattended-lava behaviour without needing to find
+            // the new setting first. The distance may still be set to zero intentionally.
             lavaSafetyEnabled = true;
             lavaSafetyRadius = 2;
         }
         if (configVersion < 17) {
+            // Work range is only a search preference on a normal server.  Opting out remains
+            // available for a server explicitly configured to accept extended interactions.
             respectServerInteractionRange = true;
         }
         configVersion = 17;
@@ -154,7 +162,7 @@ public final class EepConfig {
         fluidFillBlockIds = sanitizeBlockIds(fluidFillBlockIds, 5);
     }
 
-    private static List<String> defaultProtectedBlockIds() {
+    public static List<String> defaultProtectedBlockIds() {
         List<String> ids = new ArrayList<>(List.of(
                 "minecraft:barrel", "minecraft:chest", "minecraft:trapped_chest", "minecraft:ender_chest",
                 "minecraft:hopper", "minecraft:dispenser", "minecraft:dropper", "minecraft:furnace",
@@ -167,6 +175,11 @@ public final class EepConfig {
         }
         ids.add("minecraft:shulker_box");
         return ids;
+    }
+
+    public static List<String> defaultFluidFillBlockIds() {
+        return new ArrayList<>(List.of(
+                "minecraft:sand", "minecraft:red_sand", "minecraft:gravel", "minecraft:dirt", "minecraft:cobblestone"));
     }
 
     private static List<String> sanitizeBlockIds(List<String> ids, int maximum) {
