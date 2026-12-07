@@ -1,10 +1,10 @@
 # 更轻松的轻松放置（EasierEasyPlace）
 
-Minecraft 26.1.x（含 26.2 / 1.21.1 / 1.20.1 移植版）的 Fabric 客户端附属模组，为 Litematica 提供远距轻松放置、轻松挖掘、智能排流体与分类配置界面。
+Minecraft 26.1.x（含 26.3 / 26.2 / 1.21.1 / 1.20.1 移植版）的 Fabric 客户端附属模组，为 Litematica 提供远距轻松放置、轻松挖掘、智能排流体与分类配置界面。
 
 ## 依赖
 
-- Minecraft Java 26.1.2（可连接 26.1 服务端；`ports/` 目录提供 26.2 / 1.21.1 / 1.20.1 端口）
+- Minecraft Java 26.1.2（可连接 26.1 服务端；`ports/` 目录提供 26.3 / 26.2 / 1.21.1 / 1.20.1 端口）
 - Java 25、Fabric Loader 0.19+
 - Fabric API 0.145.4+26.1.1 或兼容版本
 - Litematica 0.27.1（客户端）
