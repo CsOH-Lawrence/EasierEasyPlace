@@ -5,3 +5,4 @@ run/
 libs/
 .gradle-*.out
 .gradle-*.err
+promo/
